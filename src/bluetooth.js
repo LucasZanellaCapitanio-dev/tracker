@@ -16,6 +16,13 @@ const SINAL_VALIDO_MS = 6000;  // sem nenhuma leitura por esse tempo = "sem sina
 const AVISO_SEM_SINAL_MS = 4000; // sem sinal depois desse tempo de toque: o status deixa de ser "Procurando sinal"
 const ALERTA_SEM_SINAL_MS = 10000; // nunca achou a tag em 10 s: mostra um aviso (uma vez por toque)
 
+// ===== AJUSTE DA VELOCIDADE DE LEITURA DO SINAL (RSSI) =====
+const JANELA_SUAVIZACAO_MS = 1500; // o sinal usado é a média das leituras dos últimos 1,5 s (menor = reage mais rápido, porém mais instável)
+const LEITURA_CONEXAO_MS = 150;    // com a tag conectada, o sinal é lido a cada 150 ms (os anúncios chegam só 1 ou 2 vezes por segundo)
+const PASSO_VIBRACAO_MS = 100;     // a vibração confere o sinal a cada 100 ms e ajusta o ritmo na hora
+const TENTATIVAS_CONEXAO = 3;      // quantas vezes tenta conectar à tag durante um toque
+const ESPERA_RECONEXAO_MS = 1500;  // espera entre uma tentativa de conexão e a seguinte
+
 // ===== AJUSTE DOS TEXTOS DE DISTÂNCIA E DA QUALIDADE DO SINAL (mexa só aqui) =====
 // O app mede a força do sinal (RSSI, em dBm; quanto mais perto de 0, mais forte) e traduz em texto.
 const LIMITE_MUITO_PERTO = -55; // a partir daqui (dBm) = "muito perto"
@@ -24,7 +31,7 @@ const LIMITE_LONGE = -85;       // a partir daqui = "longe"; mais fraco que isso
 const RSSI_SINAL_FRACO = -92;   // mais fraco que isso, o status vira "Sinal fraco"
 const LEITURAS_MINIMAS = 2;     // menos leituras que isso na janela abaixo = "Conexão ruim"
 const JANELA_LEITURAS_MS = 5000;
-const ATUALIZAR_STATUS_MS = 800; // de quanto em quanto tempo o texto da tela é reavaliado
+const ATUALIZAR_STATUS_MS = 400; // de quanto em quanto tempo o texto da tela é reavaliado
 // ==================================================================================
 const TEMPO_MAXIMO_MS = 120000; // o toque para sozinho depois de 2 minutos (economiza bateria)
 const INTERVALO_BEEP_MS = 2000; // os 3 beeps tocam de 2 em 2 segundos
@@ -287,14 +294,23 @@ export function rotuloDistancia(status) {
   return textoDistancia(status);
 }
 
+// Sinal (dBm) usado agora: média das leituras dos últimos JANELA_SUAVIZACAO_MS. Com muitas leituras
+// (tag conectada) suaviza o ruído; com poucas (só anúncios) usa a última, sem esperar completar uma quantidade.
+// Retorna null quando não há leitura recente.
+function sinalAtual(s, agora) {
+  if (!s.ultima || agora - s.ultima > SINAL_VALIDO_MS) return null;
+  const recentes = s.leituras.filter((l) => agora - l.t <= JANELA_SUAVIZACAO_MS);
+  const base = recentes.length ? recentes : [s.leituras[s.leituras.length - 1]];
+  return base.reduce((a, l) => a + l.v, 0) / base.length;
+}
+
 // Avalia a qualidade do sinal agora, olhando as leituras recentes da sessão.
 function avaliarSinal(s, agora) {
-  const temSinal = s.amostras.length > 0 && agora - s.ultima <= SINAL_VALIDO_MS;
-  if (!temSinal) {
+  const rssi = sinalAtual(s, agora);
+  if (rssi == null) {
     if (agora - s.inicio <= AVISO_SEM_SINAL_MS) return { tipo: 'procurando', rssi: null };
     return { tipo: s.jaTeveSinal ? 'perdido' : 'sem_sinal', rssi: null };
   }
-  const rssi = s.amostras.reduce((a, b) => a + b, 0) / s.amostras.length;
   const recentes = s.tempos.filter((x) => agora - x <= JANELA_LEITURAS_MS).length;
   if (rssi < RSSI_SINAL_FRACO) return { tipo: 'fraca', rssi };
   if (recentes < LEITURAS_MINIMAS) return { tipo: 'instavel', rssi };
@@ -319,9 +335,10 @@ export function useToque() {
     clearTimeout(s.timerSom);
     clearTimeout(s.limite);
     liberarBeeps();
-    clearInterval(s.leitor);
+    clearTimeout(s.leitor);
     clearInterval(s.tick);
     try { s.sub && s.sub.remove(); } catch (e) { /* já removido */ }
+    try { s.subDesconexao && s.subDesconexao.remove(); } catch (e) { /* já removido */ }
     try { s.ble.stopDeviceScan(); } catch (e) { /* já parado */ }
     s.ble.cancelDeviceConnection(s.deviceId).catch(() => { /* não estava conectado */ });
   }, []);
@@ -348,77 +365,112 @@ export function useToque() {
     }
 
     const s = {
-      ble, deviceId: tag.deviceId, inicio: Date.now(), ativo: true, amostras: [], tempos: [], ultima: 0, jaTeveSinal: false,
+      ble, deviceId: tag.deviceId, inicio: Date.now(), ativo: true,
+      leituras: [], tempos: [], ultima: 0, jaTeveSinal: false, ultimoPulso: 0,
+      conectado: false, conectando: false, tentativas: 0, proximaTentativa: 0,
       nivelMostrado: '', nivelCandidato: '', contaNivel: 0, alertou: false,
-      timer: null, timerSom: null, limite: null, leitor: null, tick: null, sub: null,
+      timer: null, timerSom: null, limite: null, leitor: null, tick: null, sub: null, subDesconexao: null,
     };
     sessao.current = s;
     setTocandoId(tag.id);
 
-    // Guarda as últimas 3 leituras para o ritmo não oscilar a cada anúncio.
+    // Guarda cada leitura de sinal (a média por tempo é calculada em sinalAtual).
     const registrar = (rssi) => {
       const agora = Date.now();
-      s.amostras.push(rssi);
-      if (s.amostras.length > 3) s.amostras.shift();
+      s.leituras.push({ t: agora, v: rssi });
+      while (s.leituras.length > 1 && agora - s.leituras[0].t > JANELA_SUAVIZACAO_MS) s.leituras.shift();
       s.ultima = agora;
       s.jaTeveSinal = true;
       s.tempos.push(agora);
       while (s.tempos.length && agora - s.tempos[0] > JANELA_LEITURAS_MS) s.tempos.shift();
     };
 
-    // Fonte 1: anúncios do aparelho.
-    ble.startDeviceScan(null, { allowDuplicates: true, scanMode: 2 /* LowLatency */ }, (erro, d) => {
-      if (erro) {
-        if (sessao.current === s) {
-          parar();
-          Alert.alert('Tocar', 'Não foi possível medir o sinal. Confira se o Bluetooth e a localização do celular estão ligados.');
-        }
-        return;
-      }
-      if (d && d.rssi != null && mesmoId(d.id, s.deviceId)) registrar(d.rssi);
-    });
-
-    // Fonte 2: conexão com o aparelho e leitura do sinal da conexão.
-    ble.connectToDevice(s.deviceId, { timeout: 5000 })
-      .then(() => {
-        if (!s.ativo) { ble.cancelDeviceConnection(s.deviceId).catch(() => {}); return; }
-        s.leitor = setInterval(async () => {
-          try {
-            const d = await ble.readRSSIForDevice(s.deviceId);
-            if (s.ativo && d && d.rssi != null) registrar(d.rssi);
-          } catch (e) { /* a conexão caiu: volta a depender dos anúncios */ }
-        }, 400);
-      })
-      .catch(() => { /* não conectou: segue só com os anúncios */ });
-
-    // Laço da vibração: a cada volta lê o sinal mais recente e decide se vibra e quando vibra de novo.
-    const ciclo = () => {
-      if (!s.ativo) return;
-      if (Date.now() - s.ultima > SINAL_VALIDO_MS || s.amostras.length === 0) {
-        s.amostras = [];
-        s.timer = setTimeout(ciclo, 500); // sem sinal: não vibra, só continua escutando
-        return;
-      }
-      const rssi = s.amostras.reduce((a, b) => a + b, 0) / s.amostras.length;
-      // Respeita o ajuste "VIBRAÇÃO DO RASTREADOR" das Configurações (lido a cada pulso).
-      if (obterPreferencias().vibracao) Vibration.vibrate(PULSO_MS);
-      s.timer = setTimeout(ciclo, intervaloPorSinal(rssi));
+    // Fonte rápida: com a tag conectada, lê o sinal da conexão várias vezes por segundo.
+    // Cada leitura só começa quando a anterior termina (sem leituras empilhadas).
+    const lerConexao = async () => {
+      if (!s.ativo || !s.conectado) return;
+      try {
+        const d = await ble.readRSSIForDevice(s.deviceId);
+        if (s.ativo && d && d.rssi != null) registrar(d.rssi);
+      } catch (e) { /* a conexão caiu: o aviso de desconexão cuida do resto */ }
+      if (s.ativo && s.conectado) s.leitor = setTimeout(lerConexao, LEITURA_CONEXAO_MS);
     };
-    ciclo();
+
+    // Fonte lenta (reserva): anúncios da tag. Chegam 1 ou 2 vezes por segundo, conforme a tag.
+    const iniciarBusca = () => {
+      ble.startDeviceScan(null, { allowDuplicates: true, scanMode: 2 /* LowLatency */ }, (erro, d) => {
+        if (erro) {
+          if (sessao.current === s) {
+            parar();
+            Alert.alert('Tocar', 'Não foi possível medir o sinal. Confira se o Bluetooth e a localização do celular estão ligados.');
+          }
+          return;
+        }
+        if (d && d.rssi != null && mesmoId(d.id, s.deviceId)) {
+          registrar(d.rssi);
+          conectar(); // a tag foi vista, então dá para tentar conectar (se ainda não está conectada)
+        }
+      });
+    };
+
+    // Conecta à tag para ler o sinal bem mais rápido. Só tenta depois de ver a tag por perto
+    // (evita esperar timeout com a tag longe) e no máximo TENTATIVAS_CONEXAO vezes.
+    const conectar = () => {
+      if (!s.ativo || s.conectado || s.conectando) return;
+      if (s.tentativas >= TENTATIVAS_CONEXAO || Date.now() < s.proximaTentativa) return;
+      s.conectando = true;
+      s.tentativas += 1;
+      ble.connectToDevice(s.deviceId, { timeout: 5000 })
+        .then(() => {
+          if (!s.ativo) { ble.cancelDeviceConnection(s.deviceId).catch(() => {}); return; }
+          s.conectando = false;
+          s.conectado = true;
+          // Conectada, a tag para de anunciar: encerra a busca (menos ruído) e lê o sinal da conexão.
+          try { ble.stopDeviceScan(); } catch (e) { /* já parado */ }
+          try { s.subDesconexao && s.subDesconexao.remove(); } catch (e) { /* ok */ }
+          s.subDesconexao = ble.onDeviceDisconnected(s.deviceId, () => {
+            if (!s.ativo) return;
+            s.conectado = false;
+            clearTimeout(s.leitor);
+            s.proximaTentativa = Date.now() + ESPERA_RECONEXAO_MS;
+            iniciarBusca(); // volta a escutar os anúncios (e tenta reconectar quando a tag aparecer)
+          });
+          lerConexao();
+        })
+        .catch(() => {
+          // Não conectou (tag ocupada, só aceita pareamento etc.): segue com os anúncios.
+          s.conectando = false;
+          s.proximaTentativa = Date.now() + ESPERA_RECONEXAO_MS;
+        });
+    };
+
+    iniciarBusca();
+
+    // Laço da vibração: a cada 100 ms confere o sinal MAIS RECENTE e vibra quando já passou o tempo
+    // do ritmo atual. Assim o ritmo acompanha o sinal na hora (antes só mudava a cada vibração).
+    // Respeita o ajuste "VIBRAÇÃO DO RASTREADOR" das Configurações. Sem sinal: não vibra.
+    const cicloVibracao = () => {
+      if (!s.ativo) return;
+      const agora = Date.now();
+      const rssi = sinalAtual(s, agora);
+      if (rssi != null && agora - s.ultimoPulso >= intervaloPorSinal(rssi)) {
+        if (obterPreferencias().vibracao) Vibration.vibrate(PULSO_MS);
+        s.ultimoPulso = agora;
+      }
+      s.timer = setTimeout(cicloVibracao, PASSO_VIBRACAO_MS);
+    };
+    cicloVibracao();
 
     // Laço do som: a cada 2 s toca os 3 beeps, com a frequência calculada pelo sinal MAIS RECENTE.
     // Respeita o ajuste "SOM DO RASTREADOR" das Configurações. Sem sinal: fica em silêncio.
     const cicloSom = () => {
       if (!s.ativo) return;
-      const temSinal = s.amostras.length > 0 && Date.now() - s.ultima <= SINAL_VALIDO_MS;
-      if (!temSinal) {
+      const rssi = sinalAtual(s, Date.now());
+      if (rssi == null) {
         s.timerSom = setTimeout(cicloSom, ESPERA_SINAL_MS);
         return;
       }
-      if (obterPreferencias().som) {
-        const rssi = s.amostras.reduce((a, b) => a + b, 0) / s.amostras.length;
-        tocarBeep(nivelBeepPorSinal(rssi));
-      }
+      if (obterPreferencias().som) tocarBeep(nivelBeepPorSinal(rssi));
       s.timerSom = setTimeout(cicloSom, INTERVALO_BEEP_MS);
     };
     cicloSom();

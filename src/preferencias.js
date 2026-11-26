@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 // Preferências do app, compartilhadas entre as telas (Configurações, TOCAR etc.).
-// Ficam em memória: sobrevivem à troca de telas, mas voltam ao padrão quando o app fecha.
-// (Para guardar de verdade, dá para trocar por AsyncStorage mais tarde sem mexer nas telas.)
+// Ficam em memória enquanto o app está aberto. Quem guarda de verdade (celular + Firebase) é o armazenamento.js:
+// o App.js carrega os valores salvos com hidratarPreferencias() e registra aoMudarPreferencias() para salvar cada mudança.
 const padrao = {
   leitura: true,    // LEITURA POR VOZ
   resposta: false,  // RESPOSTA POR ÁUDIO
@@ -17,10 +17,27 @@ export function obterPreferencias() {
   return valores;
 }
 
+let aoMudar = null;
+
+// Registra quem deve ser avisado (para salvar) quando a pessoa muda uma preferência.
+export function aoMudarPreferencias(funcao) {
+  aoMudar = funcao;
+}
+
+// Aplica valores já salvos (ao abrir o app). Não dispara o salvamento de novo.
+export function hidratarPreferencias(salvas) {
+  if (!salvas) return;
+  const novas = {};
+  Object.keys(padrao).forEach((k) => { if (typeof salvas[k] === 'boolean') novas[k] = salvas[k]; });
+  valores = { ...valores, ...novas };
+  ouvintes.forEach((f) => f());
+}
+
 export function definirPreferencia(chave, valor) {
   if (!(chave in padrao) || valores[chave] === valor) return;
   valores = { ...valores, [chave]: valor }; // objeto novo para o React perceber a mudança
   ouvintes.forEach((f) => f());
+  if (aoMudar) aoMudar(valores);
 }
 
 function assinar(f) {
