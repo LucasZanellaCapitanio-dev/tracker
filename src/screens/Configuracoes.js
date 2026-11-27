@@ -37,8 +37,8 @@ export default function Configuracoes() {
       {p.escutaVoz ? (
         <Cartao style={s.aviso}>
           <Text style={s.avisoTexto}>{statusEscuta}</Text>
-          <Text style={s.avisoTexto}>Diga "Hey Tracker" e faça sua pergunta. Para enviar, diga "Ajude, Tracker" ou fique 3 segundos em silêncio.</Text>
-          <Text style={s.avisoTexto}>Só escuta com o app aberto e a tela ligada. Gasta mais bateria.</Text>
+          <Text style={s.avisoTexto}>Diga "Hey Tracker" e sua pergunta. Termine com "Ajude, Tracker" ou 3 segundos de silêncio.</Text>
+          <Text style={s.avisoTexto}>Só com o app aberto. Gasta bateria. Veja mais em Como usar.</Text>
         </Cartao>
       ) : null}
     </ScrollView>

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Alert, AppState, Platform, Vibration } from 'react-native';
+import { createAudioPlayer } from 'expo-audio';
 import { obterPreferencias, definirPreferencia, observarPreferencias } from './preferencias';
 import { acharAcordar, acharFechar, junta, limparPrompt } from './comandoVoz';
 
@@ -12,6 +13,24 @@ import { acharAcordar, acharFechar, junta, limparPrompt } from './comandoVoz';
 
 let Modulo = null;
 try { Modulo = require('expo-speech-recognition').ExpoSpeechRecognitionModule; } catch (e) { Modulo = null; }
+
+// Bipe que avisa "pode falar, estou ouvindo": o mais agudo dos beeps do TOCAR (beep-8, 2500 Hz).
+// Para trocar, aponte para outro arquivo de assets/beeps (beep-1 a beep-8).
+const SOM_ESCUTA = require('../assets/beeps/beep-8.wav');
+let bipe = null;
+async function tocarBipeEscuta() {
+  try {
+    if (!bipe) bipe = createAudioPlayer(SOM_ESCUTA);
+    bipe.volume = 1.0;
+    await bipe.seekTo(0); // o expo-audio não volta ao início sozinho
+    bipe.play();
+  } catch (e) { /* sem som, a vibração e o ícone ainda avisam */ }
+}
+function liberarBipe() {
+  if (!bipe) return;
+  try { bipe.remove(); } catch (e) { /* já liberado */ }
+  bipe = null;
+}
 
 // ===== AJUSTES =====
 const SILENCIO_FECHA_MS = 3000;   // sem falar por esse tempo = fecha a pergunta e envia
@@ -138,6 +157,7 @@ function entrarPrompt() {
   restoAnterior = null;
   promptAtual = '';
   Vibration.vibrate(150); // avisa que ouviu "Hey Tracker" e já está ouvindo a pergunta
+  tocarBipeEscuta();
   publicar('ouvindo');
   armarSilencio();
   clearTimeout(timerMaximo);
@@ -255,6 +275,7 @@ export function iniciarEscuta(aoPerguntar) {
     sub.remove();
     desassinar();
     pararSessao();
+    liberarBipe();
     aoPedido = null;
   };
 }

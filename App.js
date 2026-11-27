@@ -13,6 +13,7 @@ import { cores } from './src/theme';
 import { carregarLocal, sincronizar, guardarTag, apagarTag, guardarPreferencias } from './src/armazenamento';
 import { hidratarPreferencias, aoMudarPreferencias } from './src/preferencias';
 import { iniciarEscuta } from './src/escuta';
+import IndicadorEscuta from './src/components/IndicadorEscuta';
 
 const TITULOS = {
   config: 'CONFIGURAÇÕES',
@@ -137,6 +138,7 @@ function Principal() {
         {conteudo}
       </View>
       <BarraNav ativa={ativa} onChange={setTela} fundo={cores.branco} />
+      <IndicadorEscuta />
     </View>
   );
 }
