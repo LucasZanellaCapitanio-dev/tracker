@@ -39,9 +39,9 @@ export function Cabecalho({ titulo, fundo = cores.branco, esquerda, direita }) {
 const EXTRA_EMBAIXO = 0;
 
 const ITENS = [
+  { id: 'inicio', icone: 'home', rotulo: 'Home' },
   { id: 'config', icone: 'cog-outline', rotulo: 'Configurações' },
-  { id: 'inicio', icone: 'home', rotulo: 'Início' },
-  { id: 'como', icone: 'help-circle-outline', rotulo: 'Como usar' },
+  { id: 'como', icone: 'book-outline', rotulo: 'Como usar' },
 ];
 
 export function BarraNav({ ativa, onChange, fundo = cores.branco }) {

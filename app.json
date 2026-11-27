@@ -5,6 +5,7 @@
     "owner": "lucaszcifsc",
     "version": "1.1.0",
     "orientation": "portrait",
+    "icon": "./assets/imagens/icon.png",
     "plugins": [
       [
         "expo-audio",
