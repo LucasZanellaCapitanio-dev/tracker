@@ -133,22 +133,3 @@ export async function sincronizar(tagsLocais, prefsLocais, aindaValido = () => t
     return null;
   }
 }
-
-// Teste rápido para descobrir por que algo não está sendo salvo (usado pelo aviso de diagnóstico do App.js).
-export async function diagnosticar() {
-  const r = { local: 'ok', firebase: 'ok' };
-  try {
-    await AsyncStorage.setItem('tracker:teste', String(Date.now()));
-    const v = await AsyncStorage.getItem('tracker:teste');
-    if (!v) r.local = 'gravou, mas não leu de volta';
-  } catch (e) {
-    r.local = 'FALHOU: ' + (e && e.message ? e.message : String(e));
-  }
-  try {
-    const uid = await comLimite(obterUid(), 10000);
-    r.firebase = 'ok (usuário ' + String(uid).slice(0, 6) + '...)';
-  } catch (e) {
-    r.firebase = 'FALHOU: ' + ((e && (e.code || e.message)) || String(e));
-  }
-  return r;
-}

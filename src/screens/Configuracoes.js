@@ -27,8 +27,6 @@ export default function Configuracoes() {
   return (
     <ScrollView style={s.tela} contentContainerStyle={s.pad}>
       <Cartao style={s.grupo}>
-        <Linha rotulo="LEITURA POR VOZ" valor={p.leitura} onChange={(v) => definirPreferencia('leitura', v)} />
-        <Linha rotulo="RESPOSTA POR ÁUDIO" valor={p.resposta} onChange={(v) => definirPreferencia('resposta', v)} />
         <Linha rotulo="VIBRAÇÃO DO RASTREADOR" valor={p.vibracao} onChange={(v) => definirPreferencia('vibracao', v)} />
         <Linha rotulo="SOM DO RASTREADOR" valor={p.som} onChange={(v) => definirPreferencia('som', v)} ultima />
       </Cartao>

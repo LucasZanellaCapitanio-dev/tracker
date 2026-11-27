@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Platform, StatusBar, Alert } from 'react-native';
+import { View, StyleSheet, Platform, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Cabecalho, BarraNav } from './src/components/Navegacao';
 import Inicio from './src/screens/TelaInicio';
@@ -10,12 +10,8 @@ import AdicionarTag from './src/screens/AdicionarTag';
 import NovaTag from './src/screens/NovaTag';
 import EditarTag from './src/screens/EditarTag';
 import { cores } from './src/theme';
-import { carregarLocal, sincronizar, guardarTag, apagarTag, guardarPreferencias, diagnosticar } from './src/armazenamento';
+import { carregarLocal, sincronizar, guardarTag, apagarTag, guardarPreferencias } from './src/armazenamento';
 import { hidratarPreferencias, aoMudarPreferencias } from './src/preferencias';
-
-// Enquanto estiver testando o salvamento, deixe true: ao abrir o app aparece um aviso dizendo se o celular e o Firebase estão gravando.
-// Quando tudo funcionar, troque para false.
-const DEPURAR = true;
 
 const TITULOS = {
   config: 'CONFIGURAÇÕES',
@@ -61,11 +57,6 @@ function Principal() {
       // Cada mudança nas Configurações é salva (celular + nuvem).
       aoMudarPreferencias((p) => { alteracoes.current += 1; guardarPreferencias(p); });
       setCarregado(true);
-      if (DEPURAR) {
-        diagnosticar().then((r) =>
-          Alert.alert('Diagnóstico', `Memória do celular: ${r.local}\nFirebase: ${r.firebase}\nTags lidas ao abrir: ${local.tags.length}`)
-        );
-      }
 
       const antes = alteracoes.current;
       const nuvem = await sincronizar(local.tags, local.prefs, () => alteracoes.current === antes);

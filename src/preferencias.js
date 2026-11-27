@@ -4,8 +4,6 @@ import { useSyncExternalStore } from 'react';
 // Ficam em memória enquanto o app está aberto. Quem guarda de verdade (celular + Firebase) é o armazenamento.js:
 // o App.js carrega os valores salvos com hidratarPreferencias() e registra aoMudarPreferencias() para salvar cada mudança.
 const padrao = {
-  leitura: true,    // LEITURA POR VOZ
-  resposta: false,  // RESPOSTA POR ÁUDIO
   vibracao: true,   // VIBRAÇÃO ao tocar a tag
   som: true,        // SOM do rastreador
 };
