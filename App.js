@@ -12,6 +12,7 @@ import EditarTag from './src/screens/EditarTag';
 import { cores } from './src/theme';
 import { carregarLocal, sincronizar, guardarTag, apagarTag, guardarPreferencias } from './src/armazenamento';
 import { hidratarPreferencias, aoMudarPreferencias } from './src/preferencias';
+import { iniciarEscuta } from './src/escuta';
 
 const TITULOS = {
   config: 'CONFIGURAÇÕES',
@@ -39,6 +40,7 @@ function Principal() {
   const [aparelho, setAparelho] = useState({ id: null, nome: 'aparelho 1' });
   const [tags, setTags] = useState([]); // vem do que está salvo no celular (e da nuvem)
   const [carregado, setCarregado] = useState(false);
+  const [pedidoVoz, setPedidoVoz] = useState(null); // pergunta ouvida pelo "Hey Tracker", entregue ao Assistente
   const [editando, setEditando] = useState({ nome: '', icone: 'briefcase-outline' });
   const tagsRef = useRef([]);       // sempre a lista mais recente (evita salvar uma lista velha)
   const alteracoes = useRef(0);     // conta as mudanças feitas pela pessoa (para a sincronização não sobrescrevê-las)
@@ -66,6 +68,16 @@ function Principal() {
     })();
     return () => { ativo = false; };
   }, []);
+
+  // Escuta por voz ("Hey Tracker"): em qualquer tela, abre o Assistente com a pergunta ouvida.
+  // Só liga depois de carregar as preferências (a opção fica nas Configurações).
+  useEffect(() => {
+    if (!carregado) return undefined;
+    return iniciarEscuta((texto) => {
+      setPedidoVoz({ id: Date.now(), texto });
+      setTela('assistente');
+    });
+  }, [carregado]);
 
   const adicionarTag = (tag) => {
     const lista = [...tagsRef.current, tag];
@@ -96,7 +108,7 @@ function Principal() {
   if (!carregado) conteudo = <View style={{ flex: 1, backgroundColor: cores.amarelo }} />; // um instante, enquanto lê o celular
   else if (tela === 'config') conteudo = <Configuracoes />;
   else if (tela === 'como') conteudo = <Descricao />;
-  else if (tela === 'assistente') conteudo = <Assistente onNavegar={setTela} />;
+  else if (tela === 'assistente') conteudo = <Assistente onNavegar={setTela} pedido={pedidoVoz} />;
   else if (tela === 'adicionar') conteudo = <AdicionarTag onEscolher={(d) => { setAparelho(d); setTela('novaTag'); }} />;
   else if (tela === 'novaTag') conteudo = (
     <NovaTag

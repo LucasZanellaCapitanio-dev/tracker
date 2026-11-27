@@ -3,7 +3,7 @@
     "name": "Tracker",
     "slug": "tracker",
     "owner": "lucaszcifsc",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/imagens/icon.png",
     "plugins": [
@@ -11,6 +11,12 @@
         "expo-audio",
         {
           "microphonePermission": "O app usa o microfone para você conversar com o assistente."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "O app usa o microfone para ouvir você dizer Hey Tracker e fazer perguntas ao assistente."
         }
       ],
       [
@@ -23,6 +29,11 @@
       "expo-asset"
     ],
     "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/imagens/adaptive-icon.png",
+        "monochromeImage": "./assets/imagens/adaptive-icon.png",
+        "backgroundColor": "#FFDE59"
+      },
       "permissions": [
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_ADMIN",

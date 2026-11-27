@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, Keyboard, Platform, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { cores, raio, fonte } from '../theme';
+import { pausarEscuta, retomarEscuta } from '../escuta';
 
 // Gravação em voz mono e mais leve (melhor para reconhecer fala)
 const GRAVACAO = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16000, numberOfChannels: 1, bitRate: 64000 };
@@ -11,6 +12,10 @@ const GRAVACAO = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16000, numberOf
 // >>> TROQUE pelo endereço que o Render mostrou (sem barra no final) <<<
 const API = 'https://tracker-servidor.onrender.com';
 const SAUDACAO = 'Olá! Sou o assistente do Tracker. Como posso ajudar?';
+
+// Controle da escuta por voz ("Hey Tracker"): ela pausa enquanto o app fala ou grava, para não ouvir a si mesmo.
+let falaAtual = 0;       // identifica a fala em andamento (uma fala nova invalida os avisos da anterior)
+let ultimoPedido = 0;    // id do último pedido por voz já enviado (evita reenviar ao voltar para a tela)
 
 // ---------- NAVEGAÇÃO POR PEDIDO (texto ou voz) ----------
 // ids iguais aos de tela do App.js
@@ -80,7 +85,7 @@ function Balao({ role, children, onRepetir }) {
   );
 }
 
-export default function Assistente({ onNavegar }) {
+export default function Assistente({ onNavegar, pedido }) {
   const [msgs, setMsgs] = useState([]);
   const [texto, setTexto] = useState('');
   const [carregando, setCarregando] = useState(false);
@@ -90,9 +95,38 @@ export default function Assistente({ onNavegar }) {
   const gravador = useAudioRecorder(GRAVACAO);
   const timerNav = useRef(null);
   const rolagem = useRef(null);
+  const raiz = useRef(null);
+  const [alturaTeclado, setAlturaTeclado] = useState(0); // quanto do fim da tela o teclado cobre
+
+  // No Android moderno a tela não encolhe sozinha com o teclado. Aqui mede quanto o teclado cobre da tela
+  // (já descontando a barra de navegação do app, que fica embaixo) e sobe a barra de digitar na mesma medida.
+  useEffect(() => {
+    const abrir = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      const topoTeclado = e.endCoordinates.screenY;
+      if (!raiz.current) return;
+      raiz.current.measureInWindow((x, y, w, h) => {
+        setAlturaTeclado(Math.max(0, Math.round(y + h - topoTeclado)));
+        setTimeout(() => rolagem.current?.scrollToEnd({ animated: true }), 50);
+      });
+    });
+    const fechar = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setAlturaTeclado(0));
+    return () => { abrir.remove(); fechar.remove(); };
+  }, []);
 
   // se a pessoa sair da tela sozinha antes da navegação automática, cancela
   useEffect(() => () => clearTimeout(timerNav.current), []);
+
+  // se sair da tela no meio de uma gravação, devolve o microfone para a escuta por voz
+  useEffect(() => () => retomarEscuta('gravando'), []);
+
+  // Pergunta ouvida pelo "Hey Tracker": envia assim que o Assistente estiver livre.
+  const enviarRef = useRef(null);
+  enviarRef.current = enviar;
+  useEffect(() => {
+    if (!pedido || pedido.id === ultimoPedido || carregando || gravando) return;
+    ultimoPedido = pedido.id;
+    enviarRef.current(pedido.texto);
+  }, [pedido, carregando, gravando]);
 
   // Vai para outra tela depois de mostrar (e falar) a frase, para dar tempo de ler/ouvir
   function irPara(id) {
@@ -113,10 +147,20 @@ export default function Assistente({ onNavegar }) {
   }
 
   async function falarTexto(texto) {
+    const id = ++falaAtual;
+    const liberar = () => { if (id === falaAtual) retomarEscuta('fala'); }; // só a fala mais recente libera a escuta
+    pausarEscuta('fala');
+    setTimeout(liberar, Math.min(90000, 4000 + texto.length * 100)); // garantia: nunca deixa a escuta pausada para sempre
     try {
       Speech.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      const opcoes = { language: 'pt-BR', rate: 0.95, onError: () => avisar('Não consegui falar a resposta em voz alta.') };
+      const opcoes = {
+        language: 'pt-BR',
+        rate: 0.95,
+        onDone: liberar,
+        onStopped: liberar,
+        onError: () => { liberar(); avisar('Não consegui falar a resposta em voz alta.'); },
+      };
       try {
         const vozes = await Speech.getAvailableVoicesAsync();
         const pt = vozes.find((v) => (v.language || '').toLowerCase().replace('_', '-') === 'pt-br')
@@ -126,6 +170,7 @@ export default function Assistente({ onNavegar }) {
       } catch { /* sem lista de vozes: tenta falar mesmo assim */ }
       Speech.speak(texto, opcoes);
     } catch (e) {
+      liberar();
       avisar(`Erro na voz: ${e?.message ?? e}`);
     }
   }
@@ -136,16 +181,19 @@ export default function Assistente({ onNavegar }) {
     setVoz(!voz);
   }
 
-  async function enviar() {
-    if (!texto.trim() || carregando) return;
-    const novas = [...msgs, { role: 'user', content: texto }];
+  // Sem parâmetro, envia o que está digitado. Com um texto (pedido por voz), envia esse texto.
+  async function enviar(entrada) {
+    const doTeclado = typeof entrada !== 'string';
+    const pergunta = (doTeclado ? texto : entrada).trim();
+    if (!pergunta || carregando) return;
+    const novas = [...msgs, { role: 'user', content: pergunta }];
     setMsgs(novas);
-    setTexto('');
-    if (pedeRepeticao(texto)) {
+    if (doTeclado) setTexto('');
+    if (pedeRepeticao(pergunta)) {
       falarTexto(ultimaResposta(msgs)); // repete exatamente o que foi dito, sem perguntar de novo à IA
       return;
     }
-    const destinoLocal = destinoDe(texto);
+    const destinoLocal = destinoDe(pergunta);
     if (destinoLocal) {
       navegar(destinoLocal);
       return;
@@ -194,9 +242,11 @@ export default function Assistente({ onNavegar }) {
     if (!gravando) {
       try {
         Speech.stop(); // a voz do app não pode ser gravada junto
+        pausarEscuta('gravando'); // o microfone é só da gravação
         const { granted } = await requestRecordingPermissionsAsync();
         if (!granted) {
-          setMsgs([...msgs, { role: 'assistant', content: 'Sem permissão do microfone. Ative nas configurações do celular, em Expo Go.' }]);
+          retomarEscuta('gravando');
+          setMsgs([...msgs, { role: 'assistant', content: 'Sem permissão do microfone. Ative nas permissões do app Tracker, nas configurações do celular.' }]);
           return;
         }
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -205,6 +255,7 @@ export default function Assistente({ onNavegar }) {
         inicio.current = Date.now();
         setGravando(true);
       } catch (e) {
+        retomarEscuta('gravando');
         setMsgs([...msgs, { role: 'assistant', content: `Erro ao gravar: ${e?.message ?? e}` }]);
       }
       return;
@@ -212,6 +263,7 @@ export default function Assistente({ onNavegar }) {
     setGravando(false);
     if (Date.now() - inicio.current < 1000) {
       await gravador.stop();
+      retomarEscuta('gravando');
       setMsgs([...msgs, { role: 'assistant', content: 'Gravação muito curta. Fale por pelo menos 2 segundos.' }]);
       return;
     }
@@ -243,12 +295,13 @@ export default function Assistente({ onNavegar }) {
     } catch (e) {
       setMsgs([...msgs, { role: 'assistant', content: `Erro ao enviar o áudio: ${e?.message ?? e}` }]);
     } finally {
+      retomarEscuta('gravando');
       setCarregando(false);
     }
   }
 
   return (
-    <KeyboardAvoidingView style={s.tela} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View ref={raiz} collapsable={false} style={[s.tela, { paddingBottom: alturaTeclado }]}>
       <TouchableOpacity
         style={[s.voz, !voz && s.vozOff]}
         onPress={alternarVoz}
@@ -295,7 +348,7 @@ export default function Assistente({ onNavegar }) {
           </TouchableOpacity>
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 const padrao = {
   vibracao: true,   // VIBRAÇÃO ao tocar a tag
   som: true,        // SOM do rastreador
+  escutaVoz: false, // ESCUTA POR VOZ ("Hey Tracker"): desligada até a pessoa ativar
 };
 
 let valores = { ...padrao };
@@ -36,6 +37,12 @@ export function definirPreferencia(chave, valor) {
   valores = { ...valores, [chave]: valor }; // objeto novo para o React perceber a mudança
   ouvintes.forEach((f) => f());
   if (aoMudar) aoMudar(valores);
+}
+
+// Para quem precisa reagir às mudanças fora de um componente (ex.: a escuta por voz). Devolve a função que cancela.
+export function observarPreferencias(f) {
+  ouvintes.add(f);
+  return () => ouvintes.delete(f);
 }
 
 function assinar(f) {
