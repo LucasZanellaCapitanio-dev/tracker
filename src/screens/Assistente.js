@@ -4,7 +4,10 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import ConfirmarRemocao from './ConfirmarRemocao';
-import { extrairAcoes, achar, montarContexto, iconeDe, limparNome, ICONES } from '../acoes';
+import { limparEmail, limparSenha, extrairAcoes, achar, montarContexto, iconeDe, limparNome, norm, ICONES, soletrar, campoDe, trocarCaractere, inserirApos, apagarCaractere, substituirTrecho } from '../acoes';
+import { pausarSom, retomarSom, buscarProximos, descreverProximidade } from '../bluetooth';
+import { obterConta } from '../conta';
+import { obterRascunho, definirRascunho, limparRascunho, entregarRascunho } from '../rascunhoConta';
 import { cores, raio, fonte } from '../theme';
 import { pausarEscuta, retomarEscuta } from '../escuta';
 
@@ -17,6 +20,7 @@ const SAUDACAO = 'Olá! Sou o assistente do Tracker. Como posso ajudar?';
 
 // Controle da escuta por voz ("Hey Tracker"): ela pausa enquanto o app fala ou grava, para não ouvir a si mesmo.
 let falaAtual = 0;       // identifica a fala em andamento (uma fala nova invalida os avisos da anterior)
+let ultimaBusca = { t: 0, lista: [] }; // aparelhos achados na última busca por voz (para "adicionar o aparelho X")
 let ultimoPedido = 0;    // id do último pedido por voz já enviado (evita reenviar ao voltar para a tela)
 
 // ---------- NAVEGAÇÃO POR PEDIDO (texto ou voz) ----------
@@ -60,7 +64,7 @@ function pedeRepeticao(txt) {
 
 function ultimaResposta(lista) {
   for (let i = lista.length - 1; i >= 0; i--) {
-    if (lista[i].role === 'assistant' && !ehAviso(lista[i].content)) return lista[i].content;
+    if (lista[i].role === 'assistant' && !ehAviso(lista[i].content)) return lista[i].fala ?? lista[i].content;
   }
   return SAUDACAO;
 }
@@ -102,7 +106,13 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
   const remocaoRef = useRef(null); remocaoRef.current = remocao;
   const vozRef = useRef(true); vozRef.current = voz;
   const montado = useRef(true);
-  useEffect(() => () => { montado.current = false; }, []);
+  useEffect(() => () => { montado.current = false; limparRascunho(); retomarSom('assistente'); retomarSom('fala'); }, []);
+  const buscando = useRef(false);
+  // O beep do rastreamento fica mudo enquanto a conversa com a IA acontece e volta sozinho depois.
+  const pedidoPendente = !!pedido && pedido.id !== ultimoPedido;
+  useEffect(() => {
+    if (carregando || gravando || pedidoPendente) pausarSom('assistente'); else retomarSom('assistente');
+  }, [carregando, gravando, pedidoPendente]);
 
   // No Android moderno a tela não encolhe sozinha com o teclado. Aqui mede quanto o teclado cobre da tela
   // (já descontando a barra de navegação do app, que fica embaixo) e sobe a barra de digitar na mesma medida.
@@ -140,6 +150,21 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
     timerNav.current = setTimeout(() => onNavegar && onNavegar(id), 2200);
   }
 
+  function contextoAtual() {
+    const t = toqueRef.current;
+    let c = montarContexto(tagsRef.current, t.tocandoId, t.status);
+    const co = obterConta();
+    c += co ? ` Conta: conectado em ${co.email}.` : ' Conta: sem login (visitante).';
+    const r = obterRascunho();
+    if (r) c += ` Rascunho da conta (modo ${r.modo}): e-mail ${r.email ? r.email.length + ' caracteres' : 'vazio'}, senha ${r.senha ? r.senha.length + ' caracteres' : 'vazia'}${r.aguardando ? ', aguardando confirmação' : ''}.`;
+    if (Date.now() - ultimaBusca.t < 300000 && ultimaBusca.lista.length) {
+      c += ` Aparelhos achados na última busca: ${ultimaBusca.lista.map((d, i) => `${i + 1}) "${limparNome(d.nome)}"`).join('; ')}.`;
+    }
+    return c;
+  }
+
+  const semSegredo = (arr) => arr.map(({ role, content }) => ({ role, content }));
+
   function depois(fn) {
     clearTimeout(timerNav.current);
     timerNav.current = setTimeout(fn, 2200);
@@ -175,7 +200,90 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
     if (montado.current) anunciar(`Não consegui medir a distância da tag ${tag.nome}. Aproxime-a do celular e confira se está ligada.`, true);
   }
 
-  // Executa os comandos que a IA escreveu entre colchetes. Devolve avisos de falha para juntar à resposta.
+  // Procura aparelhos BLE por perto e lê os nomes (os que ainda não são tags).
+  async function buscar() {
+    if (buscando.current) return;
+    buscando.current = true;
+    try {
+      const parou = !!toqueRef.current.tocandoId;
+      if (parou) toqueRef.current.parar(); // a busca e o toque usam o mesmo scanner
+      const r = await buscarProximos(6000);
+      if (!montado.current) return;
+      const pre = parou ? 'Parei o toque para procurar. ' : '';
+      if (r.erro) {
+        const m = { indisponivel: 'O Bluetooth não está disponível nesta versão do app.', permissao: 'Permita o Bluetooth para o Tracker nas permissões do celular.', desligado: 'O Bluetooth está desligado. Ligue e peça de novo.', busca: 'Não consegui procurar. Confira se a localização do celular está ligada.' };
+        anunciar(pre + m[r.erro], true);
+        return;
+      }
+      const ja = (id) => tagsRef.current.some((t) => t.deviceId && String(t.deviceId).toUpperCase() === String(id).toUpperCase());
+      const nomeados = r.lista.filter((d) => d.nome).sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
+      const novos = nomeados.filter((d) => !ja(d.id)).slice(0, 8);
+      const semNome = r.lista.length - nomeados.length;
+      ultimaBusca = { t: Date.now(), lista: novos };
+      let t;
+      if (!novos.length) {
+        t = 'Não achei aparelhos com nome para cadastrar. Aproxime a tag do celular e peça de novo.';
+      } else {
+        const lista = novos.map((d) => `${limparNome(d.nome)}${d.rssi != null ? ', ' + descreverProximidade(d.rssi) : ''}`).join('; ');
+        t = `Achei ${novos.length} ${novos.length === 1 ? 'aparelho' : 'aparelhos'} com nome: ${lista}.`;
+      }
+      if (semNome > 0) t += ` Também achei ${semNome} sem nome. Para vê-los, abra Adicionar tag.`;
+      if (novos.length) t += ` Para cadastrar, diga, por exemplo: adicionar ${limparNome(novos[0].nome)} com o nome mala.`;
+      anunciar(pre + t, true);
+    } finally {
+      buscando.current = false;
+    }
+  }
+
+  // Texto de conferência: o e-mail aparece escrito; a senha só é soletrada em voz (a tela mostra "oculta").
+  function mensagemConta(r, campos) {
+    const mostra = [];
+    const fala = [];
+    if (campos.has('email') && r.email) { mostra.push(`E-mail: ${r.email}.`); fala.push(`E-mail: ${soletrar(r.email)}.`); }
+    if (campos.has('senha') && r.senha) { mostra.push(`Senha: oculta, ${r.senha.length} caracteres.`); fala.push(`Senha: ${soletrar(r.senha)}.`); }
+    const faltando = [!r.email && 'o e-mail', !r.senha && 'a senha'].filter(Boolean);
+    const fim = faltando.length ? ` Falta dizer ${faltando.join(' e ')}.` : ' Está certo? Diga sim para preencher, ou diga o que trocar.';
+    return { content: mostra.join(' ') + fim, fala: fala.join(' ') + fim };
+  }
+
+  function anunciarConta(r, campos) {
+    const m = mensagemConta(r, campos);
+    setMsgs((l) => [...l, { role: 'assistant', content: m.content, fala: m.fala }]);
+    if (vozRef.current) falarTexto(m.fala);
+  }
+
+  function preencherConta(r) {
+    const falta = [!r.email && 'o e-mail', !r.senha && 'a senha'].filter(Boolean);
+    if (falta.length) { anunciar(`Ainda falta dizer ${falta.join(' e ')}.`); return; }
+    if (r.senha.length < 6) { anunciar('A senha precisa ter pelo menos 6 caracteres. Diga a senha de novo ou acrescente caracteres.'); return; }
+    const criar = r.modo !== 'entrar';
+    anunciar(criar
+      ? 'Vou abrir as Configurações e preencher o e-mail, a senha e a confirmação da senha. Depois, toque em CRIAR CONTA.'
+      : 'Vou abrir as Configurações e preencher o e-mail e a senha. Depois, toque em ENTRAR.');
+    depois(() => { entregarRascunho(); onNavegar && onNavegar('config'); });
+  }
+
+  // Respostas locais (sem IA) enquanto o e-mail e a senha esperam confirmação. Devolve true se tratou.
+  function tratarConta(pergunta) {
+    const r = obterRascunho();
+    if (!r || !r.aguardando || remocaoRef.current) return false;
+    const n = normalizar(pergunta);
+    const palavras = n.split(' ').filter(Boolean).length;
+    if (palavras <= 8 && /\b(repet\w*|ler|leia|solet\w*|fale|fala|diga|diz)\b/.test(n) && /\b(senha|mail|email)\b/.test(n)) {
+      const campos = new Set();
+      if (/senha/.test(n)) campos.add('senha');
+      if (/mail/.test(n)) campos.add('email');
+      anunciarConta(r, campos);
+      return true;
+    }
+    if (palavras <= 3 && (/^(sim|correto|certo|confirmo|confirmar|preenche|preencher|isso|isso mesmo)\b/.test(n) || /^(esta|ta) (certo|correto)$/.test(n) || n === 'pode preencher')) { preencherConta(r); return true; }
+    if (palavras <= 3 && /^(cancela\w*|deixa|esquece|apaga\w*)\b/.test(n)) { limparRascunho(); anunciar('Tudo bem, apaguei os dados da conta.'); return true; }
+    if (palavras <= 3 && /^(nao|errado|incorreto)\b/.test(n)) { anunciar('Diga o que trocar, por exemplo: troque a terceira letra da senha por m. Ou diga cancelar.'); return true; }
+    return false;
+  }
+
+  // Executa os comandos que a IA escreveu entre colchetes.
+  // Devolve avisos de falha (para juntar à resposta) e, se mexeu em e-mail/senha, a mensagem de conferência.
   function executar(acoes) {
     const avisos = [];
     const lista = tagsRef.current;
@@ -186,22 +294,59 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
       else avisos.push(lista.length ? `Não achei a tag ${nome}. Suas tags são: ${lista.map((t) => t.nome).join(', ')}.` : 'Você ainda não tem tags.');
       return null;
     };
+    const logado = obterConta();
+    let rasc = obterRascunho();
+    let ctx = null; // { campos: Set, ditou }
+    const garantir = () => {
+      if (!rasc) rasc = { modo: 'criar', email: '', senha: '', aguardando: false };
+      if (!ctx) ctx = { campos: new Set(), ditou: false };
+      return rasc;
+    };
+    let avisouLogado = false;
+    const editar = (a, fn) => {
+      const campo = campoDe(a.args[0]);
+      if (!campo || !rasc || !rasc[campo]) { avisos.push('Ainda não tenho esse dado. Diga o e-mail e a senha primeiro.'); return; }
+      const r = fn(rasc[campo]);
+      if (r.erro) { avisos.push(r.erro); return; }
+      garantir()[campo] = r.valor;
+      ctx.campos.add(campo);
+    };
     for (const a of acoes) {
       const [x, y] = a.args;
+      if (['EMAIL', 'SENHA', 'CONTA', 'TROCAR', 'INSERIR', 'APAGAR', 'SUBSTITUIR', 'LER'].includes(a.tipo) && logado) {
+        if (!avisouLogado) { avisouLogado = true; avisos.push(`Você já está conectado à conta ${logado.email}. Saia da conta, em Configurações, antes de criar ou entrar em outra.`); }
+        continue;
+      }
       if (a.tipo === 'IR') {
         if (NOMES_TELAS[x]) irPara(x);
       } else if (a.tipo === 'TOCAR') {
         const t = alvo(x);
-        if (t && toqueRef.current.tocandoId !== t.id) toqueRef.current.alternar(t);
+        if (t) {
+          const tq = toqueRef.current;
+          if (tq.tocandoId !== t.id) tq.alternar(t);
+          else if (['sem_sinal', 'perdido'].includes(tq.status.tipo)) { tq.parar(); setTimeout(() => toqueRef.current.alternar(t), 400); } // estava "tocando" sem sinal: recomeça
+        }
       } else if (a.tipo === 'PARAR') {
         toqueRef.current.parar();
       } else if (a.tipo === 'MEDIR') {
         const t = alvo(x);
         if (t) medir(t);
+      } else if (a.tipo === 'BUSCAR') {
+        buscar();
       } else if (a.tipo === 'ADICIONAR') {
         const nome = limparNome(x);
         const ic = iconeDe(y);
-        depois(() => onAdicionar && onAdicionar(nome, ic));
+        const pedido = a.args[2];
+        let ap = null;
+        if (pedido) {
+          const lb = Date.now() - ultimaBusca.t < 300000 ? ultimaBusca.lista : [];
+          const alvoN = norm(pedido);
+          ap = /^\d+$/.test(pedido.trim())
+            ? lb[parseInt(pedido, 10) - 1]
+            : lb.find((d) => norm(d.nome) && (norm(d.nome).includes(alvoN) || alvoN.includes(norm(d.nome))));
+          if (!ap) { avisos.push('Não achei esse aparelho na última busca. Peça para procurar os aparelhos por perto.'); continue; }
+        }
+        depois(() => onAdicionar && onAdicionar(nome, ic, ap ? { id: ap.id, nome: ap.nome } : null));
       } else if (a.tipo === 'RENOMEAR') {
         const t = alvo(x);
         const novo = limparNome(y);
@@ -215,18 +360,59 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
       } else if (a.tipo === 'REMOVER') {
         const t = alvo(x);
         if (t) setRemocao(t); // abre a confirmação; só remove depois do "sim"
+      } else if (a.tipo === 'EMAIL') {
+        garantir().email = limparEmail(a.args.join('|'));
+        ctx.campos.add('email'); ctx.ditou = true;
+      } else if (a.tipo === 'SENHA') {
+        garantir().senha = limparSenha(a.args.join('|'));
+        ctx.campos.add('senha'); ctx.ditou = true;
+      } else if (a.tipo === 'CONTA') {
+        garantir().modo = /entr/.test(norm(x)) ? 'entrar' : 'criar';
+        if (rasc.email) ctx.campos.add('email');
+        if (rasc.senha) ctx.campos.add('senha');
+      } else if (a.tipo === 'TROCAR') {
+        editar(a, (v) => trocarCaractere(v, y, a.args.slice(2).join('|')));
+      } else if (a.tipo === 'INSERIR') {
+        editar(a, (v) => inserirApos(v, y, a.args.slice(2).join('|')));
+      } else if (a.tipo === 'APAGAR') {
+        editar(a, (v) => apagarCaractere(v, y));
+      } else if (a.tipo === 'SUBSTITUIR') {
+        editar(a, (v) => substituirTrecho(v, y, a.args.slice(2).join('|')));
+      } else if (a.tipo === 'LER') {
+        const c = campoDe(x);
+        if (!rasc || (!rasc.email && !rasc.senha)) avisos.push('Ainda não tenho e-mail nem senha para ler.');
+        else { garantir(); if (c) ctx.campos.add(c); else { ctx.campos.add('email'); ctx.campos.add('senha'); } }
       }
     }
-    return avisos;
+    let conta = null;
+    if (ctx && rasc) {
+      if (ctx.campos.size === 0) { ctx.campos.add('email'); ctx.campos.add('senha'); }
+      rasc.aguardando = true;
+      definirRascunho(rasc);
+      conta = { ...mensagemConta(rasc, ctx.campos), ditou: ctx.ditou };
+    }
+    return { avisos, conta };
   }
 
   // Mostra (e fala) a resposta da IA e executa os comandos dela.
   function mostrarResposta(base, resposta) {
     const { limpo, acoes } = extrairAcoes(resposta);
-    const avisos = executar(acoes);
-    const final = [limpo, ...avisos].filter(Boolean).join(' ') || (acoes.length ? 'Pronto.' : 'Sem resposta.');
-    setMsgs([...base, { role: 'assistant', content: final }]);
-    if (voz) falarTexto(final);
+    const { avisos, conta } = executar(acoes);
+    let lista = base;
+    if (conta && conta.ditou) { // a pessoa ditou os dados: apaga a frase dela do histórico (não fica na tela nem vai de novo ao servidor)
+      let k = -1;
+      base.forEach((m, idx) => { if (m.role === 'user') k = idx; });
+      if (k >= 0) lista = base.map((m, idx) => (idx === k ? { ...m, content: '(Você ditou os dados da conta.)' } : m));
+    }
+    let msg;
+    if (conta) {
+      msg = { role: 'assistant', content: [conta.content, ...avisos].join(' '), fala: [conta.fala, ...avisos].join(' ') };
+    } else {
+      const final = [limpo, ...avisos].filter(Boolean).join(' ') || (acoes.length ? 'Pronto.' : 'Sem resposta.');
+      msg = { role: 'assistant', content: final };
+    }
+    setMsgs([...lista, msg]);
+    if (voz) falarTexto(msg.fala ?? msg.content);
   }
 
   // "sim" / "não" falados ou digitados enquanto a confirmação de remoção está aberta.
@@ -266,8 +452,9 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
 
   async function falarTexto(texto) {
     const id = ++falaAtual;
-    const liberar = () => { if (id === falaAtual) retomarEscuta('fala'); }; // só a fala mais recente libera a escuta
+    const liberar = () => { if (id === falaAtual) { retomarEscuta('fala'); retomarSom('fala'); } }; // só a fala mais recente libera a escuta e o beep
     pausarEscuta('fala');
+    pausarSom('fala');
     setTimeout(liberar, Math.min(90000, 4000 + texto.length * 100)); // garantia: nunca deixa a escuta pausada para sempre
     try {
       Speech.stop();
@@ -309,6 +496,7 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
     if (doTeclado) setTexto('');
     const conf = respostaConfirmacao(pergunta);
     if (conf) { resolverRemocao(conf === 'sim'); return; }
+    if (tratarConta(pergunta)) return;
     if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } // outro assunto: cancela a remoção
     if (pedeRepeticao(pergunta)) {
       falarTexto(ultimaResposta(msgs)); // repete exatamente o que foi dito, sem perguntar de novo à IA
@@ -324,7 +512,7 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
       const r = await fetch(`${API}/ajuda`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mensagens: novas, contexto: montarContexto(tagsRef.current, toqueRef.current.tocandoId, toqueRef.current.status) }),
+        body: JSON.stringify({ mensagens: semSegredo(novas), contexto: contextoAtual() }),
       });
       const { texto: resposta, erro } = await r.json();
       if (!resposta) { setMsgs([...novas, { role: 'assistant', content: erro ?? 'Sem resposta.' }]); return; }
@@ -392,7 +580,7 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
       await gravador.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
       if (!gravador.uri) throw new Error('sem arquivo');
-      const d = await enviarAudio(gravador.uri, msgs, montarContexto(tagsRef.current, toqueRef.current.tocandoId, toqueRef.current.status));
+      const d = await enviarAudio(gravador.uri, semSegredo(msgs), contextoAtual());
       if (!d.texto) {
         setMsgs([...msgs, { role: 'assistant', content: d.erro ?? 'Sem resposta.' }]);
         return;
@@ -402,6 +590,10 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
         setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
         resolverRemocao(conf === 'sim');
         return;
+      }
+      if (obterRascunho() && obterRascunho().aguardando && !remocaoRef.current) {
+        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
+        if (tratarConta(d.pergunta)) return;
       }
       if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); }
       if (pedeRepeticao(d.pergunta)) {
@@ -443,7 +635,7 @@ export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdic
       <ScrollView ref={rolagem} contentContainerStyle={s.pad} onContentSizeChange={() => rolagem.current?.scrollToEnd({ animated: true })}>
         <Balao role="assistant" onRepetir={() => falarTexto(SAUDACAO)}>{SAUDACAO}</Balao>
         {msgs.map((m, i) => (
-          <Balao key={i} role={m.role} onRepetir={m.role === 'assistant' && !ehAviso(m.content) ? () => falarTexto(m.content) : undefined}>{m.content}</Balao>
+          <Balao key={i} role={m.role} onRepetir={m.role === 'assistant' && !ehAviso(m.content) ? () => falarTexto(m.fala ?? m.content) : undefined}>{m.content}</Balao>
         ))}
         {gravando ? <Balao role="assistant">Estou ouvindo... toque no microfone para enviar.</Balao> : null}
         {carregando ? <Balao role="assistant">Pensando...</Balao> : null}

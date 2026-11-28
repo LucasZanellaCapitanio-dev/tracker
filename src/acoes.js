@@ -32,23 +32,97 @@ export function achar(tags, nome) {
   return { nenhuma: true };
 }
 
+const dataCurta = (ms) => {
+  if (!ms) return 'data desconhecida';
+  const d = new Date(Number(ms));
+  if (isNaN(d.getTime())) return 'data desconhecida';
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+
 // Texto com o estado atual, enviado junto de cada pergunta para a IA saber quais tags existem.
+// Só o ESTADO ATUAL vale para saber o que está tocando (a conversa antiga pode estar desatualizada).
 export function montarContexto(tags, tocandoId, status) {
-  if (!tags.length) return 'Nenhuma tag cadastrada.';
+  if (!tags.length) return 'Nenhuma tag cadastrada. Nenhuma tag está tocando agora.';
+  const tocando = tags.find((t) => t.id === tocandoId);
+  const cab = tocando ? `Tocando agora: "${limparNome(tocando.nome)}".` : 'NENHUMA tag está tocando agora.';
   const linhas = tags.map((t, i) => {
     const ic = ICONES.find((x) => x.id === t.icone);
-    let l = `${i + 1}) "${limparNome(t.nome)}", ícone ${ic ? ic.rotulo.toLowerCase() : 'outro'}`;
+    let l = `${i + 1}) nome "${limparNome(t.nome)}"; ícone ${ic ? ic.rotulo.toLowerCase() : 'outro'}; criada em ${dataCurta(t.criadoEm)}; ${t.deviceId ? 'ligada a um aparelho Bluetooth' : 'sem aparelho Bluetooth ligado'}`;
     if (t.id === tocandoId && status) {
       const partes = [textoStatus(status).toLowerCase()];
       if (status.distancia) partes.push(`distância: ${status.distancia}`);
       if (status.rssi != null) partes.push(`sinal ${status.rssi} dBm`);
-      l += `, TOCANDO agora (${partes.join(', ')})`;
+      l += `; TOCANDO agora (${partes.join(', ')})`;
     } else {
-      l += ', parada, distância desconhecida';
+      l += '; parada (distância desconhecida)';
     }
     return l;
   });
-  return `${tags.length} tag(s): ${linhas.join('; ')}.`;
+  return `${cab} ${tags.length} tag(s): ${linhas.join(' | ')}.`;
+}
+
+// ---------- e-mail e senha ditados ----------
+const DIGITOS = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove'];
+const SIMBOLOS = {
+  '@': 'arroba', '.': 'ponto', '_': 'sublinhado', '-': 'traço', '+': 'mais', '#': 'jogo da velha', '!': 'exclamação',
+  '$': 'cifrão', '%': 'porcento', '&': 'e comercial', '*': 'asterisco', '/': 'barra', '=': 'igual', '?': 'interrogação',
+  ',': 'vírgula', ' ': 'espaço', ':': 'dois pontos', ';': 'ponto e vírgula', '(': 'abre parênteses', ')': 'fecha parênteses',
+  '\\': 'barra invertida', '"': 'aspas', "'": 'apóstrofo', '<': 'menor que', '>': 'maior que', '~': 'til', '^': 'circunflexo',
+};
+
+// Fala caractere por caractere: "a, B maiúsculo, três, arroba, ponto...". Feito aqui no app (e não pela IA) para ser exato.
+export function soletrar(texto) {
+  return [...(texto || '')].map((c) => {
+    if (/[0-9]/.test(c)) return DIGITOS[Number(c)];
+    if (/[A-Za-zÀ-ÿ]/.test(c)) return c === c.toLowerCase() ? c : `${c.toLowerCase()} maiúsculo`;
+    return SIMBOLOS[c] || 'símbolo';
+  }).join(', ');
+}
+
+export const mascara = (texto) => '•'.repeat((texto || '').length);
+
+// E-mail vindo da IA: tira espaços, asteriscos/aspas (markdown) e símbolos que e-mail não tem, e pontos repetidos ou nas pontas.
+export function limparEmail(t) {
+  return (t || '').toLowerCase().replace(/[^a-z0-9@._+-]/g, '').replace(/\.{2,}/g, '.').replace(/^\.+|\.+$/g, '').replace(/\.@|@\./g, '@');
+}
+// Senha: só desfaz negrito/aspas que a IA possa ter colocado em volta (asteriscos no meio ou no fim podem ser da senha).
+export function limparSenha(t) {
+  let v = (t || '').trim();
+  const m = /^(\*\*|__|`|"|')(.*)\1$/.exec(v);
+  if (m) v = m[2];
+  return v;
+}
+
+// "senha", "e-mail", "gmail"... -> 'senha' | 'email' | null
+export function campoDe(x) {
+  const n = norm(x);
+  if (/senha/.test(n)) return 'senha';
+  if (/mail|gmail/.test(n)) return 'email';
+  return null;
+}
+
+// Edições pedidas pela pessoa. Cada uma muda só o trecho pedido. Devolvem { valor } ou { erro }.
+export function trocarCaractere(valor, pos, texto) {
+  const p = parseInt(pos, 10);
+  if (!(p >= 1 && p <= valor.length)) return { erro: `Essa posição não existe: são ${valor.length} caracteres.` };
+  return { valor: valor.slice(0, p - 1) + texto + valor.slice(p) };
+}
+export function inserirApos(valor, pos, texto) { // posição 0 = no começo
+  const p = parseInt(pos, 10);
+  if (!(p >= 0 && p <= valor.length)) return { erro: `Essa posição não existe: são ${valor.length} caracteres.` };
+  return { valor: valor.slice(0, p) + texto + valor.slice(p) };
+}
+export function apagarCaractere(valor, pos) {
+  const p = parseInt(pos, 10);
+  if (!(p >= 1 && p <= valor.length)) return { erro: `Essa posição não existe: são ${valor.length} caracteres.` };
+  return { valor: valor.slice(0, p - 1) + valor.slice(p) };
+}
+export function substituirTrecho(valor, velho, novo) {
+  if (!velho) return { erro: 'Não entendi qual parte trocar.' };
+  let k = valor.indexOf(velho);
+  if (k < 0) k = valor.toLowerCase().indexOf(velho.toLowerCase());
+  if (k < 0) return { erro: 'Não achei essa parte.' };
+  return { valor: valor.slice(0, k) + novo + valor.slice(k + velho.length) };
 }
 
 // Separa a frase dos comandos escritos entre colchetes, como [TOCAR:mala] ou [RENOMEAR:mala|bolsa].

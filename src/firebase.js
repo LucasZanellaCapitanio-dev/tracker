@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { initializeAuth, getAuth, getReactNativePersistence, signInAnonymously } from 'firebase/auth';
-import { initializeFirestore, getFirestore } from 'firebase/firestore';
+import { initializeFirestore, getFirestore, setLogLevel } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const firebaseConfig = {
@@ -32,6 +32,10 @@ try {
 } catch (e) {
   db = getFirestore(app);
 }
+
+// Sem internet, o Firestore escreve "Could not reach backend" como erro e a tela vermelha do modo de desenvolvimento aparece.
+// O app já lida com isso (marca "pendente" e reenvia depois), então o aviso é só ruído.
+setLogLevel('silent');
 
 export { db, auth };
 

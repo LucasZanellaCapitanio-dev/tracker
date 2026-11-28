@@ -3,9 +3,22 @@
 
 const sem = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-const TRACKER = '(?:tracker|trakker|traquer|tracquer|trequer|treker|trecker|trekker)';
-const RE_ACORDAR = new RegExp('\\b(?:hey|hei|hay|ei|ey|rei|ae|eh)[\\s,.!?-]*' + TRACKER + '\\b'); // "Hey Tracker"
-const RE_FECHAR = new RegExp('\\b' + TRACKER + '\\b');                                              // segundo "Tracker", depois do "Hey Tracker"
+// Grafias (sem acento, minúsculas) que os reconhecedores costumam gerar para "Tracker", inclusive palavra quebrada em duas
+// ("track er", "tra quer"). Evita palavras reais como "traçar" (tracar) e "trazer".
+const TRACKER = '(?:' + [
+  'tr[ae]c{1,2}k{0,2}\\s?h?[eu]rs?',   // tracker, track er, track her, trackers, tracer
+  'tr[ae]\\s?c{1,2}k{1,2}\\s?[eu]r',   // tra cker
+  'tr[ae]\\s?qu?[eiu]r[sz]?',          // traquer, tra quer, trequer, traquir
+  'tr[ae]\\s?k{1,2}\\s?h?[eu]r[sz]?',  // traker, trekker, tre ker
+  'tr[ae]c{0,2}k{1,2}\\s?[eu]?[ae]r',  // trakeer, trackeer
+  'tr[ae]qu?e[ou]r',                  // traqueur
+  'tr[ae]c{1,2}k?i?r',                // tracir (raro)
+  'trake?r[sz]?',                     // trakr
+  'tr[eu]c{1,2}k{1,2}\\s?[eu]r',      // trucker, trecker
+].join('|') + ')';
+// "Tracker" sozinho já acorda (o "Hey" antes é opcional). O segundo "Tracker" fecha a pergunta.
+const RE_ACORDAR = new RegExp('\\b(?:(?:hey|hei|hay|ei|ey|rei|ae|eh)[\\s,.!?-]*)?' + TRACKER + '\\b');
+const RE_FECHAR = new RegExp('\\b' + TRACKER + '\\b');                                              // segundo "Tracker", depois do primeiro
 
 function procurar(re, texto) {
   const t = (texto || '').normalize('NFC');

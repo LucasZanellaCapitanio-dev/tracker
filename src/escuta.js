@@ -3,6 +3,7 @@ import { Alert, AppState, Platform, Vibration } from 'react-native';
 import { createAudioPlayer } from 'expo-audio';
 import { obterPreferencias, definirPreferencia, observarPreferencias } from './preferencias';
 import { acharAcordar, acharFechar, junta, limparPrompt } from './comandoVoz';
+import { pausarSom, retomarSom } from './bluetooth';
 
 // ESCUTA POR VOZ ("Hey Tracker"): o microfone fica ouvindo e só reage à palavra de ativação.
 //  - "Hey Tracker, onde está minha mala?"  ou  "Hey Tracker" + pausa + pergunta;
@@ -18,24 +19,36 @@ try { Modulo = require('expo-speech-recognition').ExpoSpeechRecognitionModule; }
 // Para trocar, aponte para outro arquivo de assets/beeps (beep-1 a beep-8).
 const SOM_ESCUTA = require('../assets/beeps/beep-8.wav');
 let bipe = null;
+let timerBipe = null;
 // Carrega o som com antecedência, para o bipe sair na hora (criar o player só no aviso atrasava).
-function prepararBipe() {
-  if (bipe) return;
+// O player é RENOVADO depois de cada uso e de tempos em tempos: um player antigo pode ficar mudo depois
+// de muito tempo com o app aberto (foco de áudio perdido, gravação do Assistente etc.).
+function prepararBipe(renovar) {
+  if (bipe && !renovar) return;
+  const velho = bipe;
   try {
     bipe = createAudioPlayer(SOM_ESCUTA);
     bipe.volume = 1.0;
   } catch (e) { bipe = null; }
+  if (velho) setTimeout(() => { try { velho.remove(); } catch (x) { /* já liberado */ } }, 3000);
 }
-function tocarBipeEscuta() {
+function tocarBipeEscuta(tentativa = 0) {
   try {
-    prepararBipe();
-    if (!bipe) return;
-    const p = bipe.seekTo(0); // o expo-audio não volta ao início sozinho; sem await, para não atrasar
-    if (p && p.catch) p.catch(() => {});
-    bipe.play();
-  } catch (e) { /* sem som, a vibração e o ícone ainda avisam */ }
+    prepararBipe(false);
+    const p = bipe;
+    if (!p) return;
+    const r = p.seekTo(0); // o expo-audio não volta ao início sozinho; sem await, para não atrasar
+    if (r && r.catch) r.catch(() => {});
+    p.play();
+    clearTimeout(timerBipe);
+    timerBipe = setTimeout(() => prepararBipe(true), 1800); // deixa um player novo pronto para o próximo bipe
+  } catch (e) {
+    prepararBipe(true); // falhou: troca o player e tenta mais uma vez
+    if (tentativa < 1) tocarBipeEscuta(tentativa + 1);
+  }
 }
 function liberarBipe() {
+  clearTimeout(timerBipe); timerBipe = null;
   if (!bipe) return;
   try { bipe.remove(); } catch (e) { /* já liberado */ }
   bipe = null;
@@ -99,6 +112,7 @@ function limparTimersPrompt() {
 }
 
 function zerarTexto() {
+  retomarSom('escuta'); // a pergunta acabou: o beep do toque pode voltar
   modo = 'espera';
   finais = '';
   parcial = '';
@@ -130,7 +144,7 @@ function iniciarNativo() {
       interimResults: true,
       continuous: CONTINUO,
       maxAlternatives: 1,
-      contextualStrings: ['Hey Tracker', 'Ajude, Tracker'],
+      contextualStrings: ['Tracker', 'Hey Tracker', 'Ei Tracker', 'Oi Tracker', 'Tracker, onde está minha mala, Tracker'],
       requiresOnDeviceRecognition: usarLocal,
       androidIntentOptions: { EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 3000 },
     });
@@ -169,6 +183,7 @@ function entrarPrompt() {
   modo = 'prompt';
   restoAnterior = null;
   promptAtual = '';
+  pausarSom('escuta'); // o beep do rastreamento fica mudo enquanto a pessoa fala com a IA
   publicar('ouvindo'); // primeiro o ícone, depois vibração e bipe: tudo no mesmo instante
   Vibration.vibrate(150); // avisa que ouviu "Hey Tracker" e já está ouvindo a pergunta
   tocarBipeEscuta();
@@ -259,7 +274,7 @@ async function garantirPermissao() {
   }
   pedindoPermissao = false;
   if (!permissao) {
-    Alert.alert('Microfone bloqueado', 'Para usar o "Hey Tracker", permita o microfone para o Tracker nas configurações do celular.');
+    Alert.alert('Microfone bloqueado', 'Para usar a escuta por voz, permita o microfone para o Tracker nas configurações do celular.');
     definirPreferencia('escutaVoz', false);
   }
   return permissao;
@@ -287,12 +302,18 @@ export function iniciarEscuta(aoPerguntar) {
   try { disponivel = !!Modulo && Modulo.isRecognitionAvailable(); } catch (e) { disponivel = !!Modulo; }
   try { usarLocal = PREFERIR_NO_APARELHO && CONTINUO && !!Modulo && !!Modulo.supportsOnDeviceRecognition(); } catch (e) { usarLocal = false; }
   ligarEventos();
-  prepararBipe();
-  const sub = AppState.addEventListener('change', (estado) => { appAtivo = estado === 'active'; reavaliar(); });
+  prepararBipe(true);
+  const renovarBipe = setInterval(() => { if (modo !== 'prompt') prepararBipe(true); }, 120000); // player sempre "fresco"
+  const sub = AppState.addEventListener('change', (estado) => {
+    appAtivo = estado === 'active';
+    if (appAtivo) prepararBipe(true);
+    reavaliar();
+  });
   const desassinar = observarPreferencias(() => reavaliar());
   reavaliar();
   return () => {
     iniciada = false;
+    clearInterval(renovarBipe);
     sub.remove();
     desassinar();
     pararSessao();

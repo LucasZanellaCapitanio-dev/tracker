@@ -250,6 +250,58 @@ function liberarBeeps() {
 }
 // ===============================
 
+// ===== PAUSA DO SOM DO TOQUE =====
+// Enquanto a pessoa fala com a IA (escuta, gravação, resposta falada), o beep do rastreamento fica em silêncio
+// e volta sozinho quando ninguém mais pede a pausa. A vibração continua.
+const pausasSom = new Set();
+let somPausado = false;
+let timerRetomada = null;
+let timerSeguranca = null;
+export function pausarSom(motivo) {
+  pausasSom.add(motivo);
+  somPausado = true;
+  clearTimeout(timerRetomada); timerRetomada = null;
+  clearTimeout(timerSeguranca); // garantia: nunca deixa o som mudo para sempre
+  timerSeguranca = setTimeout(() => { pausasSom.clear(); somPausado = false; }, 180000);
+}
+export function retomarSom(motivo) {
+  if (!pausasSom.delete(motivo) || pausasSom.size > 0) return;
+  clearTimeout(timerRetomada);
+  timerRetomada = setTimeout(() => { // pequena folga: evita o beep sair entre a escuta e a resposta
+    timerRetomada = null;
+    if (pausasSom.size === 0) { somPausado = false; clearTimeout(timerSeguranca); }
+  }, 1500);
+}
+
+// Busca rápida (sem tela) dos aparelhos BLE por perto. Usada pelo Assistente para ler os nomes.
+// Devolve { lista: [{ id, nome, rssi }] } ou { erro: 'indisponivel' | 'permissao' | 'desligado' | 'busca' }.
+export async function buscarProximos(ms = 6000) {
+  let m;
+  try { m = obterGerenciador(); } catch (e) { return { erro: 'indisponivel' }; }
+  if (!(await pedirPermissoes())) return { erro: 'permissao' };
+  if ((await m.state()) !== 'PoweredOn') return { erro: 'desligado' };
+  const mapa = new Map();
+  let falhou = false;
+  await new Promise((resolve) => {
+    let fim = false;
+    const terminar = () => { if (fim) return; fim = true; try { m.stopDeviceScan(); } catch (e) { /* já parado */ } resolve(); };
+    m.startDeviceScan(null, { allowDuplicates: true, scanMode: 2 }, (erro, d) => {
+      if (erro) { falhou = true; terminar(); return; }
+      if (!d) return;
+      const nome = d.name || d.localName || null;
+      const a = mapa.get(d.id);
+      if (!a) mapa.set(d.id, { id: d.id, nome, rssi: d.rssi });
+      else {
+        if (!a.nome && nome) a.nome = nome;
+        if (d.rssi != null) a.rssi = a.rssi == null ? d.rssi : Math.round(a.rssi * 0.6 + d.rssi * 0.4);
+      }
+    });
+    setTimeout(terminar, ms);
+  });
+  if (falhou && mapa.size === 0) return { erro: 'busca' };
+  return { lista: [...mapa.values()] };
+}
+
 const mesmoId = (a, b) => String(a).toUpperCase() === String(b).toUpperCase();
 
 // Botão TOCAR: faz o celular vibrar no ritmo da força do sinal do aparelho pareado.
@@ -470,7 +522,7 @@ export function useToque() {
         s.timerSom = setTimeout(cicloSom, ESPERA_SINAL_MS);
         return;
       }
-      if (obterPreferencias().som) tocarBeep(nivelBeepPorSinal(rssi));
+      if (obterPreferencias().som && !somPausado) tocarBeep(nivelBeepPorSinal(rssi));
       s.timerSom = setTimeout(cicloSom, INTERVALO_BEEP_MS);
     };
     cicloSom();

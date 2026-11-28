@@ -135,7 +135,11 @@ function Principal() {
       pedido={pedidoVoz}
       tags={tags}
       toque={toque}
-      onAdicionar={(nome, icone) => { setSugestao({ nome: nome || '', icone: icone || null }); setTela('adicionar'); }}
+      onAdicionar={(nome, icone, ap) => {
+        setSugestao({ nome: nome || '', icone: icone || null });
+        if (ap) { setAparelho({ id: ap.id, nome: ap.nome }); setTela('novaTag'); } // aparelho já escolhido por voz: vai direto para nome e ícone
+        else setTela('adicionar');
+      }}
       onEditarTag={editarTag}
       onRemoverTag={removerTag}
     />

@@ -7,6 +7,7 @@ import { usePreferencias, definirPreferencia, obterPreferencias } from '../prefe
 import { useEstadoEscuta, pausarEscuta, retomarEscuta } from '../escuta';
 import { useConta, criarConta, entrarConta, sairConta, recuperarSenha, traduzirErro, verificarCredenciais, limparVisitante, excluirConta } from '../conta';
 import { conciliarAposEntrar, espelharNaNuvem } from '../armazenamento';
+import { consumirEntrega } from '../rascunhoConta';
 
 function Linha({ rotulo, ultima, valor, onChange }) {
   return (
@@ -44,7 +45,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
   const p = usePreferencias();
   const escuta = useEstadoEscuta();
   const conta = useConta();
-  const statusEscuta = escuta.aviso || (escuta.fase === 'ouvindo' ? 'Ouvindo sua pergunta...' : 'Escutando. Diga "Hey Tracker".');
+  const statusEscuta = escuta.aviso || (escuta.fase === 'ouvindo' ? 'Ouvindo sua pergunta...' : 'Escutando. Diga "Tracker".');
 
   const [modo, setModo] = useState('inicio'); // inicio | criar | entrar
   const [email, setEmail] = useState('');
@@ -72,12 +73,23 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
     return () => { abrir.remove(); fechar.remove(); };
   }, []);
 
-  // Enquanto o formulário está aberto, a escuta por voz pausa: dizer "Hey Tracker" tiraria a pessoa daqui.
+  // Enquanto o formulário está aberto, a escuta por voz pausa: dizer "Tracker" tiraria a pessoa daqui.
   useEffect(() => {
     if (modo === 'inicio') return undefined;
     pausarEscuta('conta');
     return () => retomarEscuta('conta');
   }, [modo]);
+
+  // O Assistente pode ditar o e-mail e a senha: abre o formulário já preenchido (a pessoa só toca no botão final).
+  useEffect(() => {
+    const e = consumirEntrega();
+    if (!e || conta) return;
+    abrir(e.modo === 'entrar' ? 'entrar' : 'criar');
+    setEmail(e.email);
+    setSenha(e.senha);
+    setSenha2(e.senha);
+    setTimeout(() => rolagem.current?.scrollToEnd({ animated: true }), 300);
+  }, []);
 
   const abrir = (m) => { setModo(m); setErro(''); setInfo(''); setSenha(''); setSenha2(''); setMostrar(false); };
   const fechar = () => { abrir('inicio'); setEmail(''); Keyboard.dismiss(); };
@@ -187,13 +199,13 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
         <Cartao style={s.grupo}>
           <Linha rotulo="VIBRAÇÃO DO RASTREADOR" valor={p.vibracao} onChange={(v) => definirPreferencia('vibracao', v)} />
           <Linha rotulo="SOM DO RASTREADOR" valor={p.som} onChange={(v) => definirPreferencia('som', v)} />
-          <Linha rotulo="ESCUTA POR VOZ CONSTANTE (HEY TRACKER)" valor={p.escutaVoz} onChange={(v) => definirPreferencia('escutaVoz', v)} ultima />
+          <Linha rotulo="ESCUTA POR VOZ CONSTANTE (TRACKER)" valor={p.escutaVoz} onChange={(v) => definirPreferencia('escutaVoz', v)} ultima />
         </Cartao>
         {p.escutaVoz ? (
           <Cartao style={s.aviso}>
             <Text style={s.avisoTexto}>{statusEscuta}</Text>
-            <Text style={s.avisoTexto}>"Hey Tracker" → inicia a pergunta</Text>
-            <Text style={s.avisoTexto}>"Tracker" → envia</Text>
+            <Text style={s.avisoTexto}>"Tracker" → inicia a pergunta</Text>
+            <Text style={s.avisoTexto}>"Tracker" de novo → envia</Text>
           </Cartao>
         ) : null}
 
