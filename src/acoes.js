@@ -71,12 +71,34 @@ const SIMBOLOS = {
 };
 
 // Fala caractere por caractere: "a, B maiúsculo, três, arroba, ponto...". Feito aqui no app (e não pela IA) para ser exato.
+// Letras pelo NOME em português: a voz lê "c" como "cemego" e junta "a, n" em "an" quando recebe a letra solta.
+const LETRAS = {
+  a: 'á', b: 'bê', c: 'cê', d: 'dê', e: 'é', f: 'éfe', g: 'gê', h: 'agá', i: 'í', j: 'jota', k: 'cá', l: 'éle', m: 'ême',
+  n: 'êne', o: 'ó', p: 'pê', q: 'quê', r: 'érre', s: 'ésse', t: 'tê', u: 'ú', v: 'vê', w: 'dáblio', x: 'xis', y: 'ípsilon', z: 'zê',
+};
+function letraFalada(c) {
+  const minus = c.toLowerCase();
+  if (LETRAS[minus]) return LETRAS[minus];
+  if (minus === 'ç') return 'cê cedilha';
+  const base = minus.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); // á -> a
+  if (LETRAS[base] && base !== minus) {
+    const m = minus.normalize('NFD').charCodeAt(1);
+    const tipo = { 0x301: 'agudo', 0x300: 'grave', 0x302: 'circunflexo', 0x303: 'til', 0x308: 'trema' }[m] || 'com acento';
+    return `${LETRAS[base]} com acento ${tipo}`;
+  }
+  return null;
+}
+
+// Fala caractere por caractere. Cada item vira uma frase curta separada por ". " (pausa real), para a voz não juntar letras.
 export function soletrar(texto) {
   return [...(texto || '')].map((c) => {
     if (/[0-9]/.test(c)) return DIGITOS[Number(c)];
-    if (/[A-Za-zÀ-ÿ]/.test(c)) return c === c.toLowerCase() ? c : `${c.toLowerCase()} maiúsculo`;
+    if (/[A-Za-zÀ-ÿ]/.test(c)) {
+      const nome = letraFalada(c) || c;
+      return c === c.toLowerCase() ? nome : `${nome} maiúsculo`;
+    }
     return SIMBOLOS[c] || 'símbolo';
-  }).join(', ');
+  }).join('. ') + '.';
 }
 
 export const mascara = (texto) => '•'.repeat((texto || '').length);

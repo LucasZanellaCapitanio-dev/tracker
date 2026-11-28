@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   EmailAuthProvider,
+  GoogleAuthProvider,
+  signInWithCredential,
   linkWithCredential,
   reauthenticateWithCredential,
   signInWithEmailAndPassword,
@@ -28,12 +30,15 @@ import { apagarDadosNuvem } from './armazenamento';
 
 // ---- estado: null (sem conta) ou { email } ----
 let conta = null;
+let contaGoogle = false;
 const ouvintes = new Set();
 function atualizar() {
   const u = auth.currentUser;
   const email = u && !u.isAnonymous ? u.email || '' : null;
-  if ((conta && conta.email) === email) return;
-  conta = email === null ? null : { email };
+  const google = !!(u && !u.isAnonymous && (u.providerData || []).some((p) => p.providerId === 'google.com') && !(u.providerData || []).some((p) => p.providerId === 'password'));
+  if ((conta && conta.email) === email && contaGoogle === google) return;
+  contaGoogle = google;
+  conta = email === null ? null : { email, google };
   ouvintes.forEach((f) => f());
 }
 onAuthStateChanged(auth, atualizar);
@@ -56,6 +61,10 @@ export function traduzirErro(e) {
     case 'auth/too-many-requests': return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
     case 'auth/requires-recent-login': return 'Por segurança, saia da conta, entre de novo e repita.';
     case 'auth/network-request-failed': return 'Sem internet. Conecte-se e tente de novo.';
+    case 'google/cancelado': return 'Login com o Google cancelado.';
+    case 'google/sem-config': return 'Login com o Google ainda não foi configurado no app (falta o ID do cliente web em src/conta.js).';
+    case 'google/sem-modulo': return 'Login com o Google precisa de uma versão nova do app (gerar build novo).';
+    case 'google/sem-play': return 'O Google Play Services não está disponível neste celular.';
     case 'auth/operation-not-allowed': return 'Login por e-mail ainda não foi ativado no Firebase (Authentication > Sign-in method > E-mail/senha).';
     default: return 'Não foi possível concluir. Tente de novo.';
   }
@@ -105,6 +114,7 @@ export async function entrarConta(email, senha) {
 
 export async function sairConta() {
   await signOut(auth);
+  try { const g = moduloGoogle(); if (g) await g.GoogleSignin.signOut(); } catch (e) { /* sem sessão Google */ }
   atualizar();
 }
 
@@ -112,11 +122,66 @@ export async function recuperarSenha(email) {
   await sendPasswordResetEmail(auth, limpoEmail(email));
 }
 
+// ---------- LOGIN COM O GOOGLE ----------
+// Precisa do pacote @react-native-google-signin/google-signin (build novo). Se ele não existir, só mostra um aviso.
+// GOOGLE_WEB_CLIENT_ID: Firebase > Authentication > Sign-in method > Google > "Configuração do SDK da Web" > ID do cliente da Web.
+export const GOOGLE_WEB_CLIENT_ID = '946322353861-n96dtrmbupjr80mgmj1tnbbkk5qq4ipn.apps.googleusercontent.com';
+const erroG = (code) => Object.assign(new Error(code), { code });
+function moduloGoogle() {
+  try { return require('@react-native-google-signin/google-signin'); } catch (e) { return null; }
+}
+
+// Abre o seletor de contas do Google (a pessoa só escolhe o e-mail) e devolve a credencial do Firebase.
+export async function credencialGoogle() {
+  const g = moduloGoogle();
+  if (!g) throw erroG('google/sem-modulo');
+  if (!GOOGLE_WEB_CLIENT_ID || GOOGLE_WEB_CLIENT_ID.startsWith('COLE_AQUI')) throw erroG('google/sem-config');
+  const { GoogleSignin, statusCodes } = g;
+  GoogleSignin.configure({ webClientId: GOOGLE_WEB_CLIENT_ID });
+  try {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    try { await GoogleSignin.signOut(); } catch (e) { /* garante que o seletor de contas apareça */ }
+    const r = await GoogleSignin.signIn();
+    if (r && r.type === 'cancelled') throw erroG('google/cancelado');
+    const idToken = (r && r.data && r.data.idToken) || (r && r.idToken);
+    if (!idToken) throw erroG('google/cancelado');
+    return GoogleAuthProvider.credential(idToken);
+  } catch (e) {
+    if (e && e.code === statusCodes.SIGN_IN_CANCELLED) throw erroG('google/cancelado');
+    if (e && e.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) throw erroG('google/sem-play');
+    throw e;
+  }
+}
+
+// Visitante vira conta Google (mesmo id, dados ficam). Devolve 'criada' ou, se esse Google já tem conta, 'existe'.
+export async function vincularGoogle(cred) {
+  await obterUid();
+  const u = auth.currentUser;
+  if (!u) throw new Error('sem usuário');
+  if (!u.isAnonymous) return 'criada';
+  try {
+    await linkWithCredential(u, cred);
+    atualizar();
+    return 'criada';
+  } catch (e) {
+    if (e && (e.code === 'auth/credential-already-in-use' || e.code === 'auth/email-already-in-use')) return 'existe';
+    throw e;
+  }
+}
+
+export async function entrarComCredencial(cred) {
+  await auth.authStateReady();
+  const r = await signInWithCredential(auth, cred);
+  atualizar();
+  return r.user.uid;
+}
+
 // Exclui a conta atual: confirma a senha, apaga os dados dela na nuvem e depois a conta.
 export async function excluirConta(senha) {
   const u = auth.currentUser;
   if (!u || u.isAnonymous || !u.email) throw new Error('sem conta');
-  await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, senha));
+  if (contaGoogle) await reauthenticateWithCredential(u, await credencialGoogle()); // conta Google: escolhe o e-mail de novo
+  else await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, senha));
   await apagarDadosNuvem(u.uid);
   await deleteUser(u);
   atualizar();

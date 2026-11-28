@@ -5,7 +5,7 @@ import Botao from '../components/Botao';
 import { cores, fonte } from '../theme';
 import { usePreferencias, definirPreferencia, obterPreferencias } from '../preferencias';
 import { useEstadoEscuta, pausarEscuta, retomarEscuta } from '../escuta';
-import { useConta, criarConta, entrarConta, sairConta, recuperarSenha, traduzirErro, verificarCredenciais, limparVisitante, excluirConta } from '../conta';
+import { useConta, criarConta, entrarConta, sairConta, recuperarSenha, traduzirErro, verificarCredenciais, limparVisitante, excluirConta, credencialGoogle, vincularGoogle, entrarComCredencial } from '../conta';
 import { conciliarAposEntrar, espelharNaNuvem } from '../armazenamento';
 import { consumirEntrega } from '../rascunhoConta';
 
@@ -133,6 +133,36 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
     setOcupado(false);
   }
 
+  // Google: a pessoa só escolhe o e-mail na lista. Conta nova = promove o visitante; conta que já existe = entra (como JÁ TENHO CONTA).
+  async function entrarGoogle() {
+    setErro(''); setInfo('');
+    setOcupado(true);
+    try {
+      const cred = await credencialGoogle();
+      const r = await vincularGoogle(cred);
+      if (r === 'criada') {
+        try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
+        Alert.alert('Conta conectada', 'Seus dados agora estão protegidos na sua conta do Google.');
+      } else {
+        const passar = tags.length > 0 ? await perguntarPassar(tags.length) : false;
+        await limparVisitante();
+        await entrarComCredencial(cred);
+        let sincronizou = true;
+        try {
+          const novo = await conciliarAposEntrar(tags, obterPreferencias(), passar);
+          onRestaurar(novo);
+        } catch (x) {
+          sincronizou = false;
+          if (!passar) { try { await sairConta(); } catch (y) { /* segue */ } throw x; }
+        }
+        Alert.alert('Conta conectada', sincronizou ? 'Você entrou com o Google. Seus dados estão sincronizados.' : 'Você entrou com o Google, mas não deu para sincronizar os dados agora. Abra o app de novo com internet.');
+      }
+    } catch (x) {
+      setErro(traduzirErro(x));
+    }
+    setOcupado(false);
+  }
+
   async function esqueciSenha() {
     setErro(''); setInfo('');
     const e = email.trim();
@@ -149,7 +179,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
 
   function pedirExclusao() {
     setErro('');
-    if (!senha) { setErro('Digite a sua senha para confirmar.'); return; }
+    if (!conta.google && !senha) { setErro('Digite a sua senha para confirmar.'); return; }
     Alert.alert(
       'Excluir a conta?',
       'A conta e a cópia dela na nuvem serão apagadas e não poderão ser recuperadas. As tags continuam neste celular.',
@@ -221,8 +251,8 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
           ) : conta ? (
             <>
               <Text style={s.titulo} accessibilityRole="header">EXCLUIR CONTA</Text>
-              <Text style={s.texto}>Isso apaga a conta {conta.email} e a cópia dela na nuvem. As tags continuam neste celular. Digite a senha para confirmar.</Text>
-              <TextInput
+              <Text style={s.texto}>Isso apaga a conta {conta.email} e a cópia dela na nuvem. As tags continuam neste celular. {conta.google ? 'Para confirmar, você vai escolher a conta do Google de novo.' : 'Digite a senha para confirmar.'}</Text>
+              {!conta.google ? <TextInput
                 style={s.campo}
                 value={senha}
                 onChangeText={setSenha}
@@ -233,8 +263,8 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete="password"
-              />
-              <Botao titulo={mostrar ? 'ESCONDER SENHA' : 'MOSTRAR SENHA'} variante="claro" tamanho="medio" onPress={() => setMostrar(!mostrar)} />
+              /> : null}
+              {!conta.google ? <Botao titulo={mostrar ? 'ESCONDER SENHA' : 'MOSTRAR SENHA'} variante="claro" tamanho="medio" onPress={() => setMostrar(!mostrar)} /> : null}
               {erro ? <Text style={s.erro} accessibilityLiveRegion="polite">{erro}</Text> : null}
               {ocupado ? <Text style={s.texto} accessibilityLiveRegion="polite">Aguarde...</Text> : null}
               <Botao titulo="EXCLUIR CONTA" variante="perigo" tamanho="medio" onPress={ocupado ? undefined : pedirExclusao} />
@@ -244,7 +274,10 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
             <>
               <Text style={s.titulo} accessibilityRole="header">CONTA (OPCIONAL)</Text>
               <Text style={s.texto}>Sem conta, se você desinstalar o app, seus dados se perdem. Com uma conta, você recupera tudo em qualquer celular.</Text>
-              <Botao titulo="CRIAR CONTA" tamanho="medio" onPress={() => abrir('criar')} />
+              <Botao titulo="ENTRAR COM O GOOGLE" tamanho="medio" onPress={ocupado ? undefined : entrarGoogle} />
+              {erro ? <Text style={s.erro} accessibilityLiveRegion="polite">{erro}</Text> : null}
+              {ocupado ? <Text style={s.texto} accessibilityLiveRegion="polite">Aguarde...</Text> : null}
+              <Botao titulo="CRIAR CONTA COM E-MAIL" variante="claro" tamanho="medio" onPress={() => abrir('criar')} />
               <Botao titulo="JÁ TENHO CONTA" variante="claro" tamanho="medio" onPress={() => abrir('entrar')} />
             </>
           ) : (
