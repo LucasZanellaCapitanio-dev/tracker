@@ -32,13 +32,13 @@ export default function Configuracoes() {
       <Cartao style={s.grupo}>
         <Linha rotulo="VIBRAÇÃO DO RASTREADOR" valor={p.vibracao} onChange={(v) => definirPreferencia('vibracao', v)} />
         <Linha rotulo="SOM DO RASTREADOR" valor={p.som} onChange={(v) => definirPreferencia('som', v)} />
-        <Linha rotulo="ESCUTA POR VOZ (HEY TRACKER)" valor={p.escutaVoz} onChange={(v) => definirPreferencia('escutaVoz', v)} ultima />
+        <Linha rotulo="ESCUTA POR VOZ CONSTANTE (HEY TRACKER)" valor={p.escutaVoz} onChange={(v) => definirPreferencia('escutaVoz', v)} ultima />
       </Cartao>
       {p.escutaVoz ? (
         <Cartao style={s.aviso}>
           <Text style={s.avisoTexto}>{statusEscuta}</Text>
-          <Text style={s.avisoTexto}>Diga "Hey Tracker" e sua pergunta. Termine com "Ajude, Tracker" ou 3 segundos de silêncio.</Text>
-          <Text style={s.avisoTexto}>Só com o app aberto. Gasta bateria. Veja mais em Como usar.</Text>
+          <Text style={s.avisoTexto}>"Hey Tracker" → inicia a pergunta</Text>
+          <Text style={s.avisoTexto}>"Ajude, Tracker" → envia</Text>
         </Cartao>
       ) : null}
     </ScrollView>
