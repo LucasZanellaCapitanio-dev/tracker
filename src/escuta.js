@@ -18,11 +18,20 @@ try { Modulo = require('expo-speech-recognition').ExpoSpeechRecognitionModule; }
 // Para trocar, aponte para outro arquivo de assets/beeps (beep-1 a beep-8).
 const SOM_ESCUTA = require('../assets/beeps/beep-8.wav');
 let bipe = null;
-async function tocarBipeEscuta() {
+// Carrega o som com antecedência, para o bipe sair na hora (criar o player só no aviso atrasava).
+function prepararBipe() {
+  if (bipe) return;
   try {
-    if (!bipe) bipe = createAudioPlayer(SOM_ESCUTA);
+    bipe = createAudioPlayer(SOM_ESCUTA);
     bipe.volume = 1.0;
-    await bipe.seekTo(0); // o expo-audio não volta ao início sozinho
+  } catch (e) { bipe = null; }
+}
+function tocarBipeEscuta() {
+  try {
+    prepararBipe();
+    if (!bipe) return;
+    const p = bipe.seekTo(0); // o expo-audio não volta ao início sozinho; sem await, para não atrasar
+    if (p && p.catch) p.catch(() => {});
     bipe.play();
   } catch (e) { /* sem som, a vibração e o ícone ainda avisam */ }
 }
@@ -38,6 +47,9 @@ const MAXIMO_PROMPT_MS = 30000;   // a pergunta nunca passa disso
 const ESPERA_INICIO_MS = 600;     // espera antes de (re)abrir o reconhecimento
 const ESPERA_RETOMADA_MS = 900;   // depois que o assistente termina de falar
 const ESPERA_MAXIMA_MS = 10000;   // limite do intervalo entre tentativas quando há erros
+// true = reconhece a fala no próprio aparelho quando possível (Android 13+). É bem mais rápido que pela
+// internet e o áudio não sai do celular. Se faltar o pacote de português, volta sozinho para a internet.
+const PREFERIR_NO_APARELHO = true;
 // Android 13+ tem modo contínuo. Abaixo disso, o reconhecimento é reaberto sozinho a cada pausa.
 const CONTINUO = Platform.OS === 'android' && Number(Platform.Version) >= 33;
 // ===================
@@ -66,6 +78,7 @@ let eventosLigados = false;
 let sessao = false;      // reconhecimento nativo rodando
 let ignorar = false;     // depois de abort(), ignora resultados atrasados
 let falhas = 0;
+let usarLocal = false;   // reconhecimento no aparelho (sem internet)
 let modo = 'espera';     // espera = aguardando "Hey Tracker" | prompt = ouvindo a pergunta
 let finais = '';
 let parcial = '';
@@ -118,7 +131,7 @@ function iniciarNativo() {
       continuous: CONTINUO,
       maxAlternatives: 1,
       contextualStrings: ['Hey Tracker', 'Ajude, Tracker'],
-      requiresOnDeviceRecognition: false,
+      requiresOnDeviceRecognition: usarLocal,
       androidIntentOptions: { EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 3000 },
     });
   } catch (e) {
@@ -156,9 +169,9 @@ function entrarPrompt() {
   modo = 'prompt';
   restoAnterior = null;
   promptAtual = '';
+  publicar('ouvindo'); // primeiro o ícone, depois vibração e bipe: tudo no mesmo instante
   Vibration.vibrate(150); // avisa que ouviu "Hey Tracker" e já está ouvindo a pergunta
   tocarBipeEscuta();
-  publicar('ouvindo');
   armarSilencio();
   clearTimeout(timerMaximo);
   timerMaximo = setTimeout(() => despachar(promptAtual), MAXIMO_PROMPT_MS);
@@ -205,6 +218,12 @@ function ligarEventos() {
   Modulo.addListener('error', (e) => {
     const cod = e && e.error;
     if (cod === 'aborted') return;
+    if (cod === 'language-not-supported' && usarLocal) { // o aparelho não tem o português offline: usa a internet
+      usarLocal = false;
+      sessao = false;
+      if (deveEscutar()) agendarInicio(ESPERA_INICIO_MS);
+      return;
+    }
     if (cod === 'not-allowed' || cod === 'service-not-allowed' || cod === 'language-not-supported') {
       permissao = cod === 'not-allowed' ? false : permissao;
       Alert.alert(
@@ -266,7 +285,9 @@ export function iniciarEscuta(aoPerguntar) {
   iniciada = true;
   appAtivo = AppState.currentState === 'active';
   try { disponivel = !!Modulo && Modulo.isRecognitionAvailable(); } catch (e) { disponivel = !!Modulo; }
+  try { usarLocal = PREFERIR_NO_APARELHO && CONTINUO && !!Modulo && !!Modulo.supportsOnDeviceRecognition(); } catch (e) { usarLocal = false; }
   ligarEventos();
+  prepararBipe();
   const sub = AppState.addEventListener('change', (estado) => { appAtivo = estado === 'active'; reavaliar(); });
   const desassinar = observarPreferencias(() => reavaliar());
   reavaliar();

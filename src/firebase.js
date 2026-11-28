@@ -33,7 +33,7 @@ try {
   db = getFirestore(app);
 }
 
-export { db };
+export { db, auth };
 
 // Devolve o id do usuário. O app não tem tela de login: cada instalação entra como "anônima",
 // e o Firebase guarda esse id no celular. Os dados de cada usuário ficam em usuarios/{uid}/...

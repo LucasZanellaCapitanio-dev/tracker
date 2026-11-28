@@ -69,8 +69,8 @@ const SECOES = [
     titulo: 'ESCUTA POR VOZ CONSTANTE (HEY TRACKER)',
     paragrafos: [
       'Com ela ligada, o app fica ouvindo e só reage ao "Hey Tracker". Ligue em Configurações, em ESCUTA POR VOZ CONSTANTE. Na primeira vez, o app pede a permissão do microfone.',
-      'Como falar: "Hey Tracker, o que significa sinal fraco?" na mesma frase, ou só "Hey Tracker", espere o aviso e faça a pergunta.',
-      'Como terminar: diga "Ajude, Tracker" ou fique 3 segundos em silêncio. Cada pergunta dura no máximo 30 segundos.',
+      'Como falar: diga "Hey Tracker" e a pergunta na mesma frase, ou só "Hey Tracker", espere o aviso e faça a pergunta.',
+      'Como terminar: diga "Tracker" de novo no fim, por exemplo "Hey Tracker, o que significa sinal fraco, Tracker". Ou fique 3 segundos em silêncio. Evite dizer "Tracker" no meio da pergunta, porque ele envia na hora. Cada pergunta dura no máximo 30 segundos.',
       'Avisos: ao ouvir "Hey Tracker", o celular vibra curto, toca um bipe agudo e mostra um ícone de volume vermelho no canto superior direito (pequeno e cinza quando só espera). Ao enviar, vibra duas vezes. Se você não falar nada, cancela com uma vibração longa.',
       'A pergunta abre o assistente, que responde em voz alta. Funciona em qualquer tela, mas se você estiver digitando o nome de uma tag, o que foi digitado se perde.',
       'Limites: só funciona com o app aberto e a tela ligada, gasta mais bateria e pode precisar de internet. Pausa enquanto o assistente fala ou grava. Não controla o TOCAR: dizer "parar" não para o toque.',
@@ -82,7 +82,19 @@ const SECOES = [
     paragrafos: [
       'VIBRAÇÃO DO RASTREADOR e SOM DO RASTREADOR ligam e desligam a vibração e os beeps do TOCAR.',
       'ESCUTA POR VOZ CONSTANTE liga o "Hey Tracker". Ela vem desligada.',
-      'Tags e configurações ficam salvas no celular e em uma cópia na nuvem, sem cadastro. Se você desinstalar o app, essa cópia não pode ser recuperada.',
+      'CONTA (OPCIONAL), no fim da tela, protege os seus dados. Veja a seção abaixo.',
+    ],
+  },
+  {
+    icone: 'account-circle-outline',
+    titulo: 'CONTA E BACKUP (OPCIONAL)',
+    paragrafos: [
+      'Tags e configurações ficam salvas no celular e em uma cópia na nuvem. Sem conta, essa cópia é anônima: se você desinstalar o app, ela não pode ser recuperada.',
+      'Para proteger os dados, abra Configurações, vá até CONTA (OPCIONAL) e toque em CRIAR CONTA. Use um e-mail e uma senha de sua escolha. Os dados que já estão no app passam a ficar nessa conta.',
+      'Depois de reinstalar o app, ou em outro celular, abra Configurações e toque em JÁ TENHO CONTA. As tags da conta voltam para o celular. Se o celular tiver tags de visitante, o app pergunta se você quer passá-las para a conta. Os dados de visitante são apagados de qualquer forma; se você não passar, o celular fica só com as tags da conta.',
+      'Esqueceu a senha? Em JÁ TENHO CONTA, digite o e-mail e toque em ESQUECI A SENHA para receber um link por e-mail.',
+      'SAIR DA CONTA mantém as tags no celular e na conta. EXCLUIR CONTA apaga a conta e a cópia dela na nuvem, pedindo a senha; as tags continuam no celular.',
+      'Precisa de internet para criar a conta, entrar, excluir e sincronizar. Enquanto você usa o formulário, a escuta por voz fica pausada.',
     ],
   },
 ];

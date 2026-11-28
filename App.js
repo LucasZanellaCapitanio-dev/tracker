@@ -107,7 +107,17 @@ function Principal() {
 
   let conteudo;
   if (!carregado) conteudo = <View style={{ flex: 1, backgroundColor: cores.amarelo }} />; // um instante, enquanto lê o celular
-  else if (tela === 'config') conteudo = <Configuracoes />;
+  else if (tela === 'config') conteudo = (
+    <Configuracoes
+      tags={tags}
+      onRestaurar={(d) => {
+        // a conta trouxe dados novos: atualiza a tela sem salvar de novo (já foram gravados no celular)
+        alteracoes.current += 1;
+        aplicarLista(d.tags);
+        hidratarPreferencias(d.prefs);
+      }}
+    />
+  );
   else if (tela === 'como') conteudo = <Descricao />;
   else if (tela === 'assistente') conteudo = <Assistente onNavegar={setTela} pedido={pedidoVoz} />;
   else if (tela === 'adicionar') conteudo = <AdicionarTag onEscolher={(d) => { setAparelho(d); setTela('novaTag'); }} />;

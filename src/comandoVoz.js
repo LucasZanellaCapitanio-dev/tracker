@@ -5,7 +5,7 @@ const sem = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCas
 
 const TRACKER = '(?:tracker|trakker|traquer|tracquer|trequer|treker|trecker|trekker)';
 const RE_ACORDAR = new RegExp('\\b(?:hey|hei|hay|ei|ey|rei|ae|eh)[\\s,.!?-]*' + TRACKER + '\\b'); // "Hey Tracker"
-const RE_FECHAR = new RegExp('\\b(?:ajude|ajuda|ajudem)[\\s,.!?-]*' + TRACKER + '\\b');           // "Ajude, Tracker"
+const RE_FECHAR = new RegExp('\\b' + TRACKER + '\\b');                                              // segundo "Tracker", depois do "Hey Tracker"
 
 function procurar(re, texto) {
   const t = (texto || '').normalize('NFC');

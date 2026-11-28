@@ -98,6 +98,55 @@ async function enviarTudo(uid, tags, prefs) {
   await lote.commit();
 }
 
+// ---- CONTA (login opcional) ----
+// Lê tudo o que a conta atual tem na nuvem.
+export async function lerNuvem() {
+  const uid = await comLimite(obterUid());
+  const [snapTags, snapPrefs] = await comLimite(Promise.all([getDocs(tagsRef(uid)), getDoc(prefsRef(uid))]), 12000);
+  const tags = snapTags.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => Number(a.criadoEm ?? a.id) - Number(b.criadoEm ?? b.id));
+  return { tags, prefs: snapPrefs.exists() ? snapPrefs.data() : null };
+}
+
+// Manda para a conta atual o que está no celular (a nuvem passa a ser igual ao celular).
+export async function espelharNaNuvem(tags, prefs) {
+  const uid = await comLimite(obterUid());
+  await comLimite(enviarTudo(uid, tags, prefs), 12000);
+  if (emAndamento === 0) {
+    houveFalha = false;
+    await gravarLocal(CHAVE_PENDENTE, false);
+  }
+}
+
+// Apaga da nuvem tudo o que pertence a esse usuário (tags e preferências). Só funciona estando logado como ele.
+export async function apagarDadosNuvem(uid) {
+  const snap = await comLimite(getDocs(tagsRef(uid)), 12000);
+  const lote = writeBatch(db);
+  snap.docs.forEach((d) => lote.delete(d.ref));
+  lote.delete(prefsRef(uid));
+  await comLimite(lote.commit(), 12000);
+}
+
+// Depois de ENTRAR em uma conta. `passar` = a pessoa quer levar para a conta os dados do celular (de visitante).
+//  - passar: junta as tags do celular com as da conta (se o id repete, vale a do celular) e sobe tudo;
+//  - não passar: o celular passa a ter só o que está na conta; as tags de visitante são descartadas.
+// Devolve { tags, prefs }: o que o App deve mostrar agora. Se der erro, nada muda no celular.
+export async function conciliarAposEntrar(tagsLocais, prefsLocais, passar) {
+  const nuvem = await lerNuvem(); // primeiro lê a conta: se falhar aqui, o celular continua intacto
+  if (!passar) {
+    await gravarLocal(CHAVE_TAGS, nuvem.tags);
+    if (nuvem.prefs) await gravarLocal(CHAVE_PREFS, nuvem.prefs);
+    return { tags: nuvem.tags, prefs: nuvem.prefs };
+  }
+  const ids = new Set(tagsLocais.map((t) => t.id));
+  const tags = [...tagsLocais, ...nuvem.tags.filter((t) => !ids.has(t.id))]
+    .sort((a, c) => Number(a.criadoEm ?? a.id) - Number(c.criadoEm ?? c.id));
+  await gravarLocal(CHAVE_TAGS, tags);
+  await espelharNaNuvem(tags, prefsLocais);
+  return { tags, prefs: null };
+}
+
 // Chamada uma vez ao abrir o app, depois de mostrar os dados locais.
 // REGRA: o celular manda. A nuvem é só uma cópia de segurança.
 //  - Se o celular já tem algo salvo: manda tudo para a nuvem (espelho) e devolve null. Nunca apaga o que está no celular.
