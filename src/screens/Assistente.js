@@ -3,6 +3,8 @@ import { View, Text, TextInput, ScrollView, TouchableOpacity, Keyboard, Platform
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
+import ConfirmarRemocao from './ConfirmarRemocao';
+import { extrairAcoes, achar, montarContexto, iconeDe, limparNome, ICONES } from '../acoes';
 import { cores, raio, fonte } from '../theme';
 import { pausarEscuta, retomarEscuta } from '../escuta';
 
@@ -39,16 +41,12 @@ function destinoDe(txt) {
   if (/^(como|o que|qual|quais|por que|onde|quando)\b/.test(n)) return null; // pergunta: deixa a IA responder
   const achado = DESTINOS.find((d) => d.re.test(n));
   if (!achado) return null;
+  if (achado.id === 'adicionar' && /\b(chamad\w*|nome|icone)\b/.test(n)) return null; // tem nome/ícone: a IA cuida
   const curta = n.split(' ').length <= 3;
   return VERBO_IR.test(n) || curta ? achado.id : null;
 }
 
-// A IA (servidor) também pode pedir navegação escrevendo [IR:config], [IR:inicio], [IR:como] ou [IR:adicionar].
-function separarComando(resposta) {
-  const m = /\[IR:(\w+)\]/.exec(resposta || '');
-  const limpo = (resposta || '').replace(/\[IR:\w+\]/g, '').trim();
-  return { limpo, destino: m && NOMES_TELAS[m[1]] ? m[1] : null };
-}
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Mensagens de aviso/erro não contam como "última resposta" para repetir.
 const ehAviso = (t) => /^(Erro|Sem permissão|Gravação muito curta|Falha|Não consegui|Seu celular não tem voz|O áudio ficou)/.test(t);
@@ -57,7 +55,7 @@ const ehAviso = (t) => /^(Erro|Sem permissão|Gravação muito curta|Falha|Não 
 function pedeRepeticao(txt) {
   const n = (txt || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').trim();
   const palavras = n.split(/\s+/).filter(Boolean);
-  return palavras.length > 0 && palavras.length <= 6 && /\b(repet\w*|repita\w*|de novo|outra vez|nao entendi|nao ouvi)\b/.test(n);
+  return palavras.length > 0 && palavras.length <= 6 && /\b(repet\w*|repita\w*|de novo|outra vez|nao entendi|nao ouvi)\b/.test(n) && !/\b(toc\w*|remov\w*|medi\w*|adicion\w*)\b/.test(n);
 }
 
 function ultimaResposta(lista) {
@@ -85,7 +83,7 @@ function Balao({ role, children, onRepetir }) {
   );
 }
 
-export default function Assistente({ onNavegar, pedido }) {
+export default function Assistente({ onNavegar, pedido, tags = [], toque, onAdicionar, onEditarTag, onRemoverTag }) {
   const [msgs, setMsgs] = useState([]);
   const [texto, setTexto] = useState('');
   const [carregando, setCarregando] = useState(false);
@@ -97,6 +95,14 @@ export default function Assistente({ onNavegar, pedido }) {
   const rolagem = useRef(null);
   const raiz = useRef(null);
   const [alturaTeclado, setAlturaTeclado] = useState(0); // quanto do fim da tela o teclado cobre
+  const [remocao, setRemocao] = useState(null); // tag que a IA pediu para remover, esperando o "sim"
+  // Valores sempre atuais para as ações assíncronas (medir distância, confirmar remoção).
+  const tagsRef = useRef(tags); tagsRef.current = tags;
+  const toqueRef = useRef(toque); toqueRef.current = toque;
+  const remocaoRef = useRef(null); remocaoRef.current = remocao;
+  const vozRef = useRef(true); vozRef.current = voz;
+  const montado = useRef(true);
+  useEffect(() => () => { montado.current = false; }, []);
 
   // No Android moderno a tela não encolhe sozinha com o teclado. Aqui mede quanto o teclado cobre da tela
   // (já descontando a barra de navegação do app, que fica embaixo) e sobe a barra de digitar na mesma medida.
@@ -132,6 +138,118 @@ export default function Assistente({ onNavegar, pedido }) {
   function irPara(id) {
     clearTimeout(timerNav.current);
     timerNav.current = setTimeout(() => onNavegar && onNavegar(id), 2200);
+  }
+
+  function depois(fn) {
+    clearTimeout(timerNav.current);
+    timerNav.current = setTimeout(fn, 2200);
+  }
+
+  function anunciar(texto, quandoLivre) {
+    if (!montado.current) return;
+    setMsgs((m) => [...m, { role: 'assistant', content: texto }]);
+    if (!vozRef.current) return;
+    if (!quandoLivre) { falarTexto(texto); return; }
+    (async () => { // espera a fala anterior terminar para não cortá-la
+      for (let i = 0; i < 20; i++) {
+        try { if (!(await Speech.isSpeakingAsync())) break; } catch { break; }
+        await esperar(300);
+      }
+      if (montado.current) falarTexto(texto);
+    })();
+  }
+
+  // Toca a tag (se ainda não toca) e espera o app medir a distância.
+  async function medir(tag) {
+    if (toqueRef.current.tocandoId !== tag.id) toqueRef.current.alternar(tag);
+    const ini = Date.now();
+    while (montado.current && Date.now() - ini < 15000) {
+      await esperar(500);
+      const { tocandoId, status } = toqueRef.current;
+      if (tocandoId === tag.id && status.distancia) {
+        anunciar(`A tag ${tag.nome} está ${status.distancia}. Ela continua tocando. Diga parar para encerrar.`, true);
+        return;
+      }
+      if ((tocandoId !== tag.id && Date.now() - ini > 3000) || (tocandoId === tag.id && ['sem_sinal', 'perdido'].includes(status.tipo))) break;
+    }
+    if (montado.current) anunciar(`Não consegui medir a distância da tag ${tag.nome}. Aproxime-a do celular e confira se está ligada.`, true);
+  }
+
+  // Executa os comandos que a IA escreveu entre colchetes. Devolve avisos de falha para juntar à resposta.
+  function executar(acoes) {
+    const avisos = [];
+    const lista = tagsRef.current;
+    const alvo = (nome) => {
+      const r = achar(lista, nome);
+      if (r.tag) return r.tag;
+      if (r.varias) avisos.push(`Há mais de uma tag com esse nome: ${r.varias.map((t) => t.nome).join(', ')}. Diga qual.`);
+      else avisos.push(lista.length ? `Não achei a tag ${nome}. Suas tags são: ${lista.map((t) => t.nome).join(', ')}.` : 'Você ainda não tem tags.');
+      return null;
+    };
+    for (const a of acoes) {
+      const [x, y] = a.args;
+      if (a.tipo === 'IR') {
+        if (NOMES_TELAS[x]) irPara(x);
+      } else if (a.tipo === 'TOCAR') {
+        const t = alvo(x);
+        if (t && toqueRef.current.tocandoId !== t.id) toqueRef.current.alternar(t);
+      } else if (a.tipo === 'PARAR') {
+        toqueRef.current.parar();
+      } else if (a.tipo === 'MEDIR') {
+        const t = alvo(x);
+        if (t) medir(t);
+      } else if (a.tipo === 'ADICIONAR') {
+        const nome = limparNome(x);
+        const ic = iconeDe(y);
+        depois(() => onAdicionar && onAdicionar(nome, ic));
+      } else if (a.tipo === 'RENOMEAR') {
+        const t = alvo(x);
+        const novo = limparNome(y);
+        if (t && !novo) avisos.push('Não entendi o novo nome.');
+        else if (t) onEditarTag && onEditarTag(t.id, { nome: novo });
+      } else if (a.tipo === 'ICONE') {
+        const t = alvo(x);
+        const ic = iconeDe(y);
+        if (t && !ic) avisos.push(`Ícones disponíveis: ${ICONES.map((i) => i.rotulo.toLowerCase()).join(', ')}.`);
+        else if (t) onEditarTag && onEditarTag(t.id, { icone: ic });
+      } else if (a.tipo === 'REMOVER') {
+        const t = alvo(x);
+        if (t) setRemocao(t); // abre a confirmação; só remove depois do "sim"
+      }
+    }
+    return avisos;
+  }
+
+  // Mostra (e fala) a resposta da IA e executa os comandos dela.
+  function mostrarResposta(base, resposta) {
+    const { limpo, acoes } = extrairAcoes(resposta);
+    const avisos = executar(acoes);
+    const final = [limpo, ...avisos].filter(Boolean).join(' ') || (acoes.length ? 'Pronto.' : 'Sem resposta.');
+    setMsgs([...base, { role: 'assistant', content: final }]);
+    if (voz) falarTexto(final);
+  }
+
+  // "sim" / "não" falados ou digitados enquanto a confirmação de remoção está aberta.
+  function respostaConfirmacao(txt) {
+    if (!remocaoRef.current) return null;
+    const n = normalizar(txt);
+    if (n.split(' ').length > 3) return null;
+    if (/^(sim|confirmo|confirmar|pode|remova|remove|isso|claro)\b/.test(n)) return 'sim';
+    if (/^(nao|cancela\w*|deixa|esquece)\b/.test(n)) return 'nao';
+    return null;
+  }
+
+  function resolverRemocao(sim) {
+    const tag = remocaoRef.current;
+    if (!tag) return;
+    remocaoRef.current = null;
+    setRemocao(null);
+    if (sim) {
+      onRemoverTag && onRemoverTag(tag);
+      anunciar(`A tag ${tag.nome} foi removida.`);
+    } else {
+      anunciar(`Tudo bem, mantive a tag ${tag.nome}.`);
+    }
   }
 
   function navegar(id) {
@@ -189,6 +307,9 @@ export default function Assistente({ onNavegar, pedido }) {
     const novas = [...msgs, { role: 'user', content: pergunta }];
     setMsgs(novas);
     if (doTeclado) setTexto('');
+    const conf = respostaConfirmacao(pergunta);
+    if (conf) { resolverRemocao(conf === 'sim'); return; }
+    if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } // outro assunto: cancela a remoção
     if (pedeRepeticao(pergunta)) {
       falarTexto(ultimaResposta(msgs)); // repete exatamente o que foi dito, sem perguntar de novo à IA
       return;
@@ -203,13 +324,11 @@ export default function Assistente({ onNavegar, pedido }) {
       const r = await fetch(`${API}/ajuda`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mensagens: novas }),
+        body: JSON.stringify({ mensagens: novas, contexto: montarContexto(tagsRef.current, toqueRef.current.tocandoId, toqueRef.current.status) }),
       });
       const { texto: resposta, erro } = await r.json();
-      const { limpo, destino } = separarComando(resposta);
-      setMsgs([...novas, { role: 'assistant', content: (resposta ? limpo : null) ?? erro ?? 'Sem resposta.' }]);
-      if (voz && limpo) falarTexto(limpo);
-      if (destino) irPara(destino);
+      if (!resposta) { setMsgs([...novas, { role: 'assistant', content: erro ?? 'Sem resposta.' }]); return; }
+      mostrarResposta(novas, resposta);
     } catch {
       setMsgs([...novas, { role: 'assistant', content: 'Não consegui responder agora.' }]);
     } finally {
@@ -219,11 +338,12 @@ export default function Assistente({ onNavegar, pedido }) {
 
   // Envia o áudio com XMLHttpRequest. O fetch do Expo não aceita arquivo no FormData
   // ("Unsupported FormDataPart implementation"), mas o XMLHttpRequest aceita.
-  function enviarAudio(uri, historico) {
+  function enviarAudio(uri, historico, contexto) {
     return new Promise((resolve, reject) => {
       const f = new FormData();
       f.append('audio', { uri, name: 'voz.m4a', type: 'audio/m4a' });
       f.append('historico', JSON.stringify(historico));
+      f.append('contexto', contexto);
       const xhr = new XMLHttpRequest();
       xhr.timeout = 90000; // o servidor gratuito pode demorar a acordar
       xhr.onload = () => {
@@ -272,11 +392,18 @@ export default function Assistente({ onNavegar, pedido }) {
       await gravador.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
       if (!gravador.uri) throw new Error('sem arquivo');
-      const d = await enviarAudio(gravador.uri, msgs);
+      const d = await enviarAudio(gravador.uri, msgs, montarContexto(tagsRef.current, toqueRef.current.tocandoId, toqueRef.current.status));
       if (!d.texto) {
         setMsgs([...msgs, { role: 'assistant', content: d.erro ?? 'Sem resposta.' }]);
         return;
       }
+      const conf = respostaConfirmacao(d.pergunta);
+      if (conf) {
+        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
+        resolverRemocao(conf === 'sim');
+        return;
+      }
+      if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); }
       if (pedeRepeticao(d.pergunta)) {
         setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
         falarTexto(ultimaResposta(msgs));
@@ -288,10 +415,7 @@ export default function Assistente({ onNavegar, pedido }) {
         navegar(destinoLocal);
         return;
       }
-      const { limpo, destino } = separarComando(d.texto);
-      setMsgs([...msgs, ...(d.pergunta ? [{ role: 'user', content: d.pergunta }] : []), { role: 'assistant', content: limpo || d.texto }]);
-      if (destino) irPara(destino);
-      if (voz) falarTexto(limpo || d.texto);
+      mostrarResposta([...msgs, ...(d.pergunta ? [{ role: 'user', content: d.pergunta }] : [])], d.texto);
     } catch (e) {
       setMsgs([...msgs, { role: 'assistant', content: `Erro ao enviar o áudio: ${e?.message ?? e}` }]);
     } finally {
@@ -348,6 +472,13 @@ export default function Assistente({ onNavegar, pedido }) {
           </TouchableOpacity>
         </View>
       </View>
+
+      <ConfirmarRemocao
+        visivel={!!remocao}
+        nome={remocao ? remocao.nome.toLowerCase() : ''}
+        onCancelar={() => resolverRemocao(false)}
+        onConfirmar={() => resolverRemocao(true)}
+      />
     </View>
   );
 }

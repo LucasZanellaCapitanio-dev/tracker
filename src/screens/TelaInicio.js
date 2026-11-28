@@ -7,7 +7,7 @@ import Botao from '../components/Botao';
 import ConfirmarRemocao from './ConfirmarRemocao';
 import DetalhesTag from './DetalhesTag';
 import { cores, raio, fonte } from '../theme';
-import { useToque, textoDistancia, rotuloDistancia, textoStatus, statusRuim } from '../bluetooth';
+import { textoDistancia, rotuloDistancia, textoStatus, statusRuim } from '../bluetooth';
 
 // ===== AJUSTE DO BOTÃO TOCAR (mexa só aqui; salve e recarregue o app) =====
 const TOCAR_ALTURA = 130;         // altura do botão TOCAR, em pixels. Maior número = botão mais alto
@@ -55,13 +55,13 @@ function Tag({ item, largura, altura, tocando, status, onTocar, onDetalhes }) {
   );
 }
 
-export default function Inicio({ tags = [], onTocar, onRemover, onEditar, onAdicionar, onAssistente }) {
+export default function Inicio({ tags = [], toque, onTocar, onRemover, onEditar, onAdicionar, onAssistente }) {
   // Tamanho real da área da lista: cada página tem exatamente esse tamanho.
   const [medida, setMedida] = useState({ w: 0, h: 0 });
   const [indice, setIndice] = useState(0);
   const [confirmando, setConfirmando] = useState(false);
   const [detalhes, setDetalhes] = useState(false);
-  const { tocandoId, status, alternar, parar } = useToque();
+  const { tocandoId, status, alternar, parar } = toque; // o toque é controlado pelo App.js
   const lista = useRef(null);
   const atual = tags[indice] || tags[0]; // fica undefined quando não há nenhuma tag
   // Dados ao vivo só existem para a tag que está tocando agora.

@@ -14,6 +14,7 @@ import { carregarLocal, sincronizar, guardarTag, apagarTag, guardarPreferencias 
 import { hidratarPreferencias, aoMudarPreferencias } from './src/preferencias';
 import { iniciarEscuta } from './src/escuta';
 import IndicadorEscuta from './src/components/IndicadorEscuta';
+import { useToque } from './src/bluetooth';
 
 const TITULOS = {
   config: 'CONFIGURAÇÕES',
@@ -24,6 +25,7 @@ const TITULOS = {
   novaTag: 'ADICIONAR TAG',
   editar: 'EDITAR TAG',
 };
+const SEM_SUGESTAO = { nome: '', icone: null };
 const NA_BARRA = ['config', 'inicio', 'como'];
 // Telas fora da barra ganham uma seta para voltar.
 const VOLTAR = { assistente: 'inicio', adicionar: 'inicio', novaTag: 'adicionar', editar: 'inicio' };
@@ -43,6 +45,8 @@ function Principal() {
   const [carregado, setCarregado] = useState(false);
   const [pedidoVoz, setPedidoVoz] = useState(null); // pergunta ouvida pelo "Hey Tracker", entregue ao Assistente
   const [editando, setEditando] = useState({ nome: '', icone: 'briefcase-outline' });
+  const [sugestao, setSugestao] = useState(SEM_SUGESTAO); // nome/ícone pedidos ao Assistente para a próxima tag
+  const toque = useToque(); // fica aqui para o Assistente também poder tocar e medir a distância
   const tagsRef = useRef([]);       // sempre a lista mais recente (evita salvar uma lista velha)
   const alteracoes = useRef(0);     // conta as mudanças feitas pela pessoa (para a sincronização não sobrescrevê-las)
 
@@ -80,6 +84,11 @@ function Principal() {
     });
   }, [carregado]);
 
+  // O toque só continua no Início e no Assistente (nas outras telas, como a busca de tags, ele para).
+  useEffect(() => {
+    if (tela !== 'inicio' && tela !== 'assistente') toque.parar();
+  }, [tela]);
+
   const adicionarTag = (tag) => {
     const lista = [...tagsRef.current, tag];
     mudarLista(lista);
@@ -93,6 +102,7 @@ function Principal() {
   };
 
   const removerTag = (tag) => {
+    if (toque.tocandoId === tag.id) toque.parar();
     const lista = tagsRef.current.filter((t) => t.id !== tag.id);
     mudarLista(lista);
     apagarTag(tag.id, lista);
@@ -119,11 +129,24 @@ function Principal() {
     />
   );
   else if (tela === 'como') conteudo = <Descricao />;
-  else if (tela === 'assistente') conteudo = <Assistente onNavegar={setTela} pedido={pedidoVoz} />;
+  else if (tela === 'assistente') conteudo = (
+    <Assistente
+      onNavegar={setTela}
+      pedido={pedidoVoz}
+      tags={tags}
+      toque={toque}
+      onAdicionar={(nome, icone) => { setSugestao({ nome: nome || '', icone: icone || null }); setTela('adicionar'); }}
+      onEditarTag={editarTag}
+      onRemoverTag={removerTag}
+    />
+  );
   else if (tela === 'adicionar') conteudo = <AdicionarTag onEscolher={(d) => { setAparelho(d); setTela('novaTag'); }} />;
   else if (tela === 'novaTag') conteudo = (
     <NovaTag
+      key={aparelho.id}
       aparelho={aparelho.nome}
+      nomeInicial={sugestao.nome}
+      icone={sugestao.icone || 'briefcase-outline'}
       onConfirmar={(dados) => {
         // A tag guarda o id do aparelho pareado: é com ele que o botão TOCAR mede o sinal.
         const agora = Date.now();
@@ -134,12 +157,13 @@ function Principal() {
           icone: (dados && dados.icone) || 'briefcase-outline',
           deviceId: aparelho.id,
         });
+        setSugestao(SEM_SUGESTAO);
         setTela('inicio');
       }}
     />
   ); 
   else if (tela === 'editar') conteudo = <EditarTag tag={editando} onSalvar={(dados) => { editarTag(editando.id, { nome: dados.nome, icone: dados.icone }); setTela('inicio'); }} />;
-  else conteudo = <Inicio tags={tags} onAdicionar={() => setTela('adicionar')} onEditar={(tag) => { setEditando(tag); setTela('editar'); }} onRemover={removerTag} onAssistente={() => setTela('assistente')} />;
+  else conteudo = <Inicio tags={tags} toque={toque} onAdicionar={() => { setSugestao(SEM_SUGESTAO); setTela('adicionar'); }} onEditar={(tag) => { setEditando(tag); setTela('editar'); }} onRemover={removerTag} onAssistente={() => setTela('assistente')} />;
 
   return (
     <View style={s.root}>
