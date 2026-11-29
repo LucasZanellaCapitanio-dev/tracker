@@ -62,6 +62,14 @@
         "NSSpeechRecognitionUsageDescription": "O app usa o reconhecimento de voz para entender o que você diz depois de falar Tracker.",
         "NSMicrophoneUsageDescription": "O app usa o microfone para ouvir você dizer Tracker e fazer pedidos ao assistente."
       }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "54038ac7-2577-4649-b88a-9102fc5e4f6d"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/54038ac7-2577-4649-b88a-9102fc5e4f6d"
     }
   }
 }
