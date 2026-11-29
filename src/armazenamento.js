@@ -10,6 +10,7 @@ import { db, obterUid } from './firebase';
 const CHAVE_TAGS = 'tracker:tags';
 const CHAVE_PREFS = 'tracker:prefs';
 const CHAVE_PENDENTE = 'tracker:pendente';
+const CHAVE_SEM_NUVEM = 'tracker:semNuvem';
 const TEMPO_NUVEM_MS = 8000; // sem resposta da nuvem por esse tempo = considera sem internet
 
 // ---- utilidades ----
@@ -35,6 +36,23 @@ function comLimite(promessa, ms = TEMPO_NUVEM_MS) {
   ]);
 }
 
+// Grava no celular e AVISA se falhar (o bipe de "concluído" depende só disso, não da nuvem).
+async function gravarLocalOuFalhar(chave, valor) {
+  await AsyncStorage.setItem(chave, JSON.stringify(valor));
+}
+
+// "Só neste celular": depois de SAIR ou EXCLUIR a conta, nada é enviado à nuvem (e nenhum usuário anônimo novo é criado)
+// até a pessoa criar uma conta ou entrar em uma. Isso garante que excluir a conta apaga mesmo a nuvem.
+async function nuvemLigada() {
+  try { return (await AsyncStorage.getItem(CHAVE_SEM_NUVEM)) !== '1'; } catch (e) { return true; }
+}
+export async function definirSemNuvem(valor) {
+  try {
+    if (valor) await AsyncStorage.setItem(CHAVE_SEM_NUVEM, '1');
+    else await AsyncStorage.removeItem(CHAVE_SEM_NUVEM);
+  } catch (e) { console.warn('AsyncStorage (semNuvem):', e && e.message); }
+}
+
 // O Firestore recusa campos "undefined": esta cópia os remove.
 const limpar = (objeto) => JSON.parse(JSON.stringify(objeto));
 
@@ -48,6 +66,7 @@ let emAndamento = 0;
 let houveFalha = false;
 
 async function enviar(operacao) {
+  if (!(await nuvemLigada())) return; // sem conta e sem nuvem: fica só no celular
   emAndamento += 1;
   await gravarLocal(CHAVE_PENDENTE, true);
   try {
@@ -61,6 +80,9 @@ async function enviar(operacao) {
   if (emAndamento === 0 && !houveFalha) await gravarLocal(CHAVE_PENDENTE, false);
 }
 
+// A nuvem trabalha em segundo plano: quem chamou não espera por ela (sem internet levaria até 8 s).
+const naNuvem = (operacao) => { enviar(operacao).catch(() => {}); };
+
 // ---- API usada pelo App ----
 
 // Lê o que está salvo no celular (instantâneo, funciona sem internet).
@@ -72,19 +94,20 @@ export async function carregarLocal() {
 }
 
 // Cria ou altera uma tag. `lista` é a lista completa já atualizada.
+// As três funções abaixo terminam assim que o celular grava (e dão erro se ele falhar); a nuvem vai depois.
 export async function guardarTag(tag, lista) {
-  await gravarLocal(CHAVE_TAGS, lista);
-  return enviar((uid) => setDoc(tagRef(uid, tag.id), limpar(tag)));
+  await gravarLocalOuFalhar(CHAVE_TAGS, lista);
+  naNuvem((uid) => setDoc(tagRef(uid, tag.id), limpar(tag)));
 }
 
 export async function apagarTag(id, lista) {
-  await gravarLocal(CHAVE_TAGS, lista);
-  return enviar((uid) => deleteDoc(tagRef(uid, id)));
+  await gravarLocalOuFalhar(CHAVE_TAGS, lista);
+  naNuvem((uid) => deleteDoc(tagRef(uid, id)));
 }
 
 export async function guardarPreferencias(prefs) {
-  await gravarLocal(CHAVE_PREFS, prefs);
-  return enviar((uid) => setDoc(prefsRef(uid), limpar(prefs)));
+  await gravarLocalOuFalhar(CHAVE_PREFS, prefs);
+  naNuvem((uid) => setDoc(prefsRef(uid), limpar(prefs)));
 }
 
 // Manda tudo do celular para a nuvem (usado quando ficou algo pendente).
@@ -111,6 +134,7 @@ export async function lerNuvem() {
 
 // Manda para a conta atual o que está no celular (a nuvem passa a ser igual ao celular).
 export async function espelharNaNuvem(tags, prefs) {
+  if (!(await nuvemLigada())) return; // saiu ou excluiu a conta: não cria usuário anônimo nem sobe cópia
   const uid = await comLimite(obterUid());
   await comLimite(enviarTudo(uid, tags, prefs), 12000);
   if (emAndamento === 0) {
@@ -154,8 +178,11 @@ export async function conciliarAposEntrar(tagsLocais, prefsLocais, passar) {
 //  - Sem internet ou com erro no Firebase: devolve null e o app segue com os dados do celular.
 export async function sincronizar(tagsLocais, prefsLocais, aindaValido = () => true) {
   try {
+    if (!(await nuvemLigada())) return null;
     const temLocal =
       (await AsyncStorage.getItem(CHAVE_TAGS)) !== null || (await AsyncStorage.getItem(CHAVE_PREFS)) !== null;
+    // Com dados no celular, só reenvia se ficou algo pendente (sem internet na última vez). Sem a marca (app antigo), envia uma vez.
+    if (temLocal && (await lerLocal(CHAVE_PENDENTE, null)) === false) return null;
     const uid = await comLimite(obterUid());
 
     if (temLocal) {

@@ -36,7 +36,7 @@ export default function AdicionarTag({ onEscolher }) {
   } else if (estado === 'sem_permissao') {
     corpo = <Aviso texto="Permita o acesso ao Bluetooth para procurar dispositivos." botao="PERMITIR" onPress={reverificar} />;
   } else if (estado === 'indisponivel') {
-    corpo = <Aviso texto="Bluetooth indisponível aqui. Rode em um build de desenvolvimento (não no Expo Go nem no Snack)." />;
+    corpo = <Aviso texto="Bluetooth indisponível nesta versão do app. Instale o app gerado pelo build (o Expo Go não tem Bluetooth)." />;
   } else {
     corpo = (
       <>

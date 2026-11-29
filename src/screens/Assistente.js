@@ -2,27 +2,26 @@ import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, TextInput, ScrollView, TouchableOpacity, Keyboard, Platform, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAudioRecorder, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
-import * as Speech from 'expo-speech';
 import ConfirmarRemocao from './ConfirmarRemocao';
-import { limparEmail, limparSenha, extrairAcoes, achar, montarContexto, iconeDe, limparNome, norm, ICONES, soletrar, campoDe, trocarCaractere, inserirApos, apagarCaractere, substituirTrecho } from '../acoes';
+import { limparEmail, limparSenha, extrairAcoes, achar, contemPalavras, mesmoId, montarContexto, iconeDe, limparNome, norm, ICONES, soletrar, campoDe, trocarCaractere, inserirApos, apagarCaractere, substituirTrecho } from '../acoes';
 import { pausarSom, retomarSom, buscarProximos, descreverProximidade } from '../bluetooth';
 import { obterConta } from '../conta';
 import { obterRascunho, definirRascunho, limparRascunho, entregarRascunho, entregarGoogle } from '../rascunhoConta';
 import { cores, raio, fonte } from '../theme';
 import { pausarEscuta, retomarEscuta, abrirJanelaResposta } from '../escuta';
 import { ajudaDe } from '../ajudaFuncoes';
+import { falar as falarVoz, pararFala, estaFalando } from '../fala';
+import { postarJson, postarAudio } from '../servidor';
+import { bipeErro } from '../confirmacao';
 
 // Gravação em voz mono e mais leve (melhor para reconhecer fala)
 const GRAVACAO = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16000, numberOfChannels: 1, bitRate: 64000 };
 
-// >>> TROQUE pelo endereço que o Render mostrou (sem barra no final) <<<
-const API = 'https://tracker-servidor.onrender.com';
 const SAUDACAO = 'Olá! Sou o assistente do Tracker. Como posso ajudar?';
 
-// Controle da escuta por voz ("Hey Tracker"): ela pausa enquanto o app fala ou grava, para não ouvir a si mesmo.
+// Controle da escuta por voz ("Tracker"): ela pausa enquanto o app fala ou grava, para não ouvir a si mesmo.
 let falaAtual = 0;       // identifica a fala em andamento (uma fala nova invalida os avisos da anterior)
 let ultimaBusca = { t: 0, lista: [] }; // aparelhos achados na última busca por voz (para "adicionar o aparelho X")
-let ultimoPedido = 0;    // id do último pedido por voz já enviado (evita reenviar ao voltar para a tela)
 
 // ---------- NAVEGAÇÃO POR PEDIDO (texto ou voz) ----------
 // ids iguais aos de tela do App.js
@@ -63,6 +62,14 @@ function presetDaFala(txt) {
   return m ? limparNome(m[1].replace(/[.!?]+$/, '')) : '';
 }
 
+// Uma senha dita no chat (ex.: "minha senha é abc123") não deve ficar na tela nem voltar ao servidor no histórico.
+const pareceSenha = (t) => /senha\s*(?:é|e|eh|:|=|seria|será)\s+\S{4,}/i.test(t || '');
+// Só as 20 últimas mensagens vão ao servidor. A frase mais nova segue inteira (a IA precisa dela); as antigas com senha são trocadas.
+const semSegredo = (arr, ultimaLivre = true) => arr.slice(-20).map(({ role, content }, i, a) => ({
+  role,
+  content: role === 'user' && pareceSenha(content) && !(ultimaLivre && i === a.length - 1) ? '(Você ditou uma senha.)' : content,
+}));
+
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Mensagens de aviso/erro não contam como "última resposta" para repetir.
@@ -100,8 +107,9 @@ function Balao({ role, children, onRepetir }) {
   );
 }
 
-export default function Assistente({ visivel = true, onMensagem, onNavegar, pedido, tags = [], toque, onAdicionar, onCriarTag, onEditarTag, onRemoverTag }) {
+export default function Assistente({ visivel = true, onMensagem, onNavegar, pedidos = [], onConsumirPedido, tags = [], toque, onAdicionar, onCriarTag, onEditarTag, onRemoverTag }) {
   const [msgs, setMsgs] = useState([]);
+  const msgsRef = useRef([]); msgsRef.current = msgs; // sempre a lista mais nova (depois de um await, `msgs` pode estar velho)
   const [texto, setTexto] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [voz, setVoz] = useState(true);
@@ -126,7 +134,7 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
   useEffect(() => () => { montado.current = false; limparRascunho(); retomarSom('assistente'); retomarSom('fala'); }, []);
   const buscando = useRef(false);
   // O beep do rastreamento fica mudo enquanto a conversa com a IA acontece e volta sozinho depois.
-  const pedidoPendente = !!pedido && pedido.id !== ultimoPedido;
+  const pedidoPendente = pedidos.length > 0;
   useEffect(() => {
     if (carregando || gravando || pedidoPendente) pausarSom('assistente'); else retomarSom('assistente');
   }, [carregando, gravando, pedidoPendente]);
@@ -170,14 +178,15 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     if (u && u.role === 'assistant' && !visivelRef.current && onMensagem) onMensagem(u.content);
   }, [msgs]);
 
-  // Pergunta ouvida pelo "Hey Tracker": envia assim que o Assistente estiver livre.
+  // Perguntas ouvidas pelo "Tracker": formam uma FILA (um pedido novo não apaga o anterior) e saem uma a uma quando o Assistente estiver livre.
   const enviarRef = useRef(null);
   enviarRef.current = enviar;
   useEffect(() => {
-    if (!pedido || pedido.id === ultimoPedido || carregando || gravando) return;
-    ultimoPedido = pedido.id;
-    enviarRef.current(pedido.texto);
-  }, [pedido, carregando, gravando]);
+    if (!pedidos.length || carregando || gravando) return;
+    const p = pedidos[0];
+    if (onConsumirPedido) onConsumirPedido(p.id);
+    enviarRef.current(p.texto);
+  }, [pedidos, carregando, gravando]);
 
   // Vai para outra tela depois de mostrar (e falar) a frase, para dar tempo de ler/ouvir
   function irPara(id) {
@@ -198,8 +207,6 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     return c;
   }
 
-  const semSegredo = (arr) => arr.slice(-20).map(({ role, content }) => ({ role, content })); // só as últimas 20 vão ao servidor
-
   function depois(fn) {
     clearTimeout(timerNav.current);
     timerNav.current = setTimeout(fn, 2200);
@@ -212,7 +219,7 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     if (!quandoLivre) { falarTexto(texto); return; }
     (async () => { // espera a fala anterior terminar para não cortá-la
       for (let i = 0; i < 20; i++) {
-        try { if (!(await Speech.isSpeakingAsync())) break; } catch { break; }
+        if (!(await estaFalando())) break;
         await esperar(300);
       }
       if (montado.current) { if (pergunta) esperaRespRef.current = true; falarTexto(texto); } // só marca a pergunta agora, para a fala anterior não abrir a escuta antes da hora
@@ -250,7 +257,7 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
         anunciar(pre + m[r.erro], true);
         return;
       }
-      const ja = (id) => tagsRef.current.some((t) => t.deviceId && String(t.deviceId).toUpperCase() === String(id).toUpperCase());
+      const ja = (id) => tagsRef.current.some((t) => mesmoId(t.deviceId, id));
       const nomeados = r.lista.filter((d) => d.nome).sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
       const novos = nomeados.filter((d) => !ja(d.id)).slice(0, 8);
       const semNome = r.lista.length - nomeados.length;
@@ -284,8 +291,9 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
   const nz = (x) => (x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(); // como normalizar, mas mantém os números ("Tag 1" x "Tag 2")
   function escolherAparelho(txt, lista) {
     const n = nz(txt);
-    const porNome = lista.findIndex((d) => { const nd = nz(limparNome(d.nome)); return nd && (n.includes(nd) || (n.length > 2 && nd.includes(n))); });
-    if (porNome >= 0) return porNome;
+    // Pelo nome: só vale se UM aparelho casa (por palavras inteiras). Com dúvida, cai no número ou pede de novo.
+    const porNome = lista.map((d, i) => i).filter((i) => { const nd = nz(limparNome(lista[i].nome)); return nd && (` ${n} `.includes(` ${nd} `) || (n.length > 2 && contemPalavras(nd, n))); });
+    if (porNome.length === 1) return porNome[0];
     const dig = n.match(/\b([1-8])\b/);
     if (dig && Number(dig[1]) <= lista.length) return Number(dig[1]) - 1;
     const pal = n.split(' ').find((p) => NUMEROS[p] && NUMEROS[p] <= lista.length);
@@ -302,7 +310,7 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
 
   function criarPorVoz(ap, nome, icone) {
     adicaoRef.current = null;
-    const igual = tagsRef.current.find((t) => t.deviceId && String(t.deviceId).toUpperCase() === String(ap.id).toUpperCase());
+    const igual = tagsRef.current.find((t) => mesmoId(t.deviceId, ap.id));
     if (igual) { anunciar(`Esse aparelho já está cadastrado como ${igual.nome}.`); return; }
     if (!onCriarTag) { depois(() => onAdicionar && onAdicionar(nome, icone, { id: ap.id, nome: ap.nome })); return; }
     const nova = onCriarTag(nome || limparNome(ap.nome), icone, { id: ap.id, nome: ap.nome });
@@ -470,12 +478,12 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
           const alvoN = norm(pedido);
           ap = /^\d+$/.test(pedido.trim())
             ? lb[parseInt(pedido, 10) - 1]
-            : lb.find((d) => norm(d.nome) && (norm(d.nome).includes(alvoN) || alvoN.includes(norm(d.nome))));
+            : lb.find((d) => norm(d.nome) && (norm(d.nome) === alvoN || contemPalavras(d.nome, pedido) || contemPalavras(pedido, d.nome)));
           if (!ap) { avisos.push('Não achei esse aparelho na última busca. Peça para procurar os aparelhos por perto.'); continue; }
         }
         if (ap && onCriarTag) {
           // aparelho já escolhido: cria a tag direto (sem tocar em CRIAR TAG)
-          const igual = lista.find((t) => t.deviceId === ap.id);
+          const igual = lista.find((t) => mesmoId(t.deviceId, ap.id));
           if (igual) { avisos.push(`Esse aparelho já está cadastrado como ${igual.nome}.`); continue; }
           const nova = onCriarTag(nome || ap.nome, ic, { id: ap.id, nome: ap.nome });
           avisos.push(`Pronto. A tag ${nova.nome} foi criada.`);
@@ -540,12 +548,7 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     const { limpo, acoes } = extrairAcoes(resposta);
     pedidosRef.current = base.filter((m) => m.role === 'user').map((m) => m.content).reverse().slice(0, 4);
     const { avisos, conta } = executar(acoes);
-    let lista = base;
-    if (conta && conta.ditou) { // a pessoa ditou os dados: apaga a frase dela do histórico (não fica na tela nem vai de novo ao servidor)
-      let k = -1;
-      base.forEach((m, idx) => { if (m.role === 'user') k = idx; });
-      if (k >= 0) lista = base.map((m, idx) => (idx === k ? { ...m, content: '(Você ditou os dados da conta.)' } : m));
-    }
+    const ocultar = conta && conta.ditou ? '(Você ditou os dados da conta.)' : null; // a frase com os dados some do histórico
     let msg;
     if (conta) {
       esperaRespRef.current = true; // "Está certo?": abre a escuta para o sim
@@ -555,7 +558,13 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
       msg = { role: 'assistant', content: esperaRespRef.current && !/\bsim\b/i.test(final) ? `${final} Diga sim para remover ou não para manter.` : final };
 
     }
-    setMsgs([...lista, msg]);
+    setMsgs((m) => { // forma funcional: não apaga mensagens que chegaram enquanto a IA pensava
+      let k = -1;
+      m.forEach((x, idx) => { if (x.role === 'user') k = idx; });
+      const esconder = ocultar || (!conta && k >= 0 && pareceSenha(m[k].content) ? '(Você ditou uma senha.)' : null); // a IA não guardou a senha: não deixa na tela
+      const lista = k >= 0 && esconder ? m.map((x, idx) => (idx === k ? { ...x, content: esconder } : x)) : m;
+      return [...lista, msg];
+    });
     if (voz) falarTexto(msg.fala ?? msg.content);
   }
 
@@ -594,44 +603,77 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     setMsgs((m) => [...m, { role: 'assistant', content: texto }]);
   }
 
-  async function falarTexto(texto) {
+  function falarTexto(texto) {
     const id = ++falaAtual;
     const liberar = () => {
-      if (id !== falaAtual) return;
+      if (id !== falaAtual) return; // só a fala mais recente libera a escuta e o beep
       retomarEscuta('fala'); retomarSom('fala');
       if (esperaRespRef.current && montado.current) { esperaRespRef.current = false; abrirJanelaResposta(); } // a pergunta foi feita: ouve a resposta sem "Tracker"
-    }; // só a fala mais recente libera a escuta e o beep
+    };
     pausarEscuta('fala');
     pausarSom('fala');
-    setTimeout(liberar, Math.min(90000, 4000 + texto.length * 100)); // garantia: nunca deixa a escuta pausada para sempre
-    try {
-      Speech.stop();
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      const opcoes = {
-        language: 'pt-BR',
-        rate: 0.95,
-        onDone: liberar,
-        onStopped: liberar,
-        onError: () => { liberar(); avisar('Não consegui falar a resposta em voz alta.'); },
-      };
-      try {
-        const vozes = await Speech.getAvailableVoicesAsync();
-        const pt = vozes.find((v) => (v.language || '').toLowerCase().replace('_', '-') === 'pt-br')
-          || vozes.find((v) => (v.language || '').toLowerCase().startsWith('pt'));
-        if (pt) opcoes.voice = pt.identifier;
-        else if (vozes.length > 0) avisar('Seu celular não tem voz em português. Instale em Configurações, Idioma, Saída de texto para fala.');
-      } catch { /* sem lista de vozes: tenta falar mesmo assim */ }
-      Speech.speak(texto, opcoes);
-    } catch (e) {
-      liberar();
-      avisar(`Erro na voz: ${e?.message ?? e}`);
-    }
+    falarVoz(texto, liberar, { // fala.js guarda a voz escolhida e já tem a garantia de tempo
+      aoErro: () => avisar('Não consegui falar a resposta em voz alta.'),
+      aoSemVoz: () => avisar('Seu celular não tem voz em português. Instale em Configurações, Idioma, Saída de texto para fala.'),
+    });
+  }
+
+  // Erro: aparece no chat, toca o bipe grave e é FALADO (quem não vê a tela também fica sabendo).
+  function falhar(texto) {
+    if (!montado.current) return;
+    setMsgs((m) => [...m, { role: 'assistant', content: texto }]);
+    bipeErro();
+    if (vozRef.current) falarTexto(texto);
+  }
+
+  // Espera longa (servidor gratuito acordando): avisa em voz alta depois de 4 s e de 15 s. Devolve a função que cancela os avisos.
+  function iniciarEspera() {
+    const dizer = (t) => { if (vozRef.current && montado.current) falarTexto(t); };
+    const a = setTimeout(() => dizer('Um instante, estou pensando.'), 4000);
+    const b = setTimeout(() => dizer('O servidor está acordando. Pode levar até um minuto.'), 15000);
+    return () => { clearTimeout(a); clearTimeout(b); };
   }
 
   // Liga/desliga a voz da IA. Desligando, para de falar na hora.
   function alternarVoz() {
-    if (voz) Speech.stop();
+    if (voz) pararFala();
     setVoz(!voz);
+  }
+
+  const cancelarRemocao = () => { if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } };
+
+  // Tudo o que o app resolve sozinho (sem IA), para texto E para voz. Devolve true se tratou a frase.
+  function tratarLocal(pergunta) {
+    const conf = respostaConfirmacao(pergunta);
+    if (conf) { resolverRemocao(conf === 'sim'); return true; }
+    if (tratarAdicao(pergunta)) return true;
+    ajustarModoRascunho(pergunta);
+    if (tratarConta(pergunta)) return true;
+    const explicacao = ajudaDe(normalizar(pergunta)); // "como adicionar uma tag", "explica o login detalhadamente"...
+    if (explicacao) { cancelarRemocao(); anunciar(explicacao); return true; }
+    if (pedeGoogle(pergunta)) { cancelarRemocao(); iniciarGoogle(); return true; }
+    cancelarRemocao(); // outro assunto: cancela a remoção
+    if (pedeRepeticao(pergunta)) { falarTexto(ultimaResposta(msgsRef.current)); return true; } // repete sem perguntar de novo à IA
+    if (onCriarTag && pedeAdicionar(pergunta)) {
+      const nome = presetDaFala(pergunta);
+      anunciar('Vou procurar os aparelhos por perto. Aproxime a tag do celular. Isso leva uns 6 segundos.');
+      buscar({ nome, icone: iconeDe(nome) });
+      return true;
+    }
+    const destinoLocal = destinoDe(pergunta);
+    if (destinoLocal) { navegar(destinoLocal); return true; }
+    return false;
+  }
+
+  // Pergunta à IA (com limite de tempo e nova tentativa) e mostra a resposta. Quem chama cuida de "carregando" e dos avisos de espera.
+  async function pedirIA(base) {
+    try {
+      const { texto: resposta, erro } = await postarJson('/ajuda', { mensagens: semSegredo(base), contexto: contextoAtual() });
+      if (!resposta) { if (erro) console.warn('Servidor:', erro); falhar('Não consegui a resposta agora. Tente de novo em instantes.'); return; }
+      mostrarResposta(base, resposta);
+    } catch {
+      falhar('Não consegui falar com o servidor. Confira a internet e tente de novo.');
+    }
   }
 
   // Sem parâmetro, envia o que está digitado. Com um texto (pedido por voz), envia esse texto.
@@ -639,82 +681,28 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     const doTeclado = typeof entrada !== 'string';
     const pergunta = (doTeclado ? texto : entrada).trim();
     if (!pergunta || carregando) return;
-    const novas = [...msgs, { role: 'user', content: pergunta }];
-    setMsgs(novas);
+    const user = { role: 'user', content: pergunta };
+    const novas = [...msgsRef.current, user];
+    setMsgs((m) => [...m, user]);
     if (doTeclado) setTexto('');
     esperaRespRef.current = false;
-    const conf = respostaConfirmacao(pergunta);
-    if (conf) { resolverRemocao(conf === 'sim'); return; }
-    if (tratarAdicao(pergunta)) return;
-    ajustarModoRascunho(pergunta);
-    if (tratarConta(pergunta)) return;
-    const explicacao = ajudaDe(normalizar(pergunta)); // "como adicionar uma tag", "explica o login detalhadamente"... (local, sem IA)
-    if (explicacao) { if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } anunciar(explicacao); return; }
-    if (pedeGoogle(pergunta)) { if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } iniciarGoogle(); return; }
-    if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } // outro assunto: cancela a remoção
-    if (pedeRepeticao(pergunta)) {
-      falarTexto(ultimaResposta(msgs)); // repete exatamente o que foi dito, sem perguntar de novo à IA
-      return;
-    }
-    if (onCriarTag && pedeAdicionar(pergunta)) {
-      const nome = presetDaFala(pergunta);
-      anunciar('Vou procurar os aparelhos por perto. Aproxime a tag do celular. Isso leva uns 6 segundos.');
-      buscar({ nome, icone: iconeDe(nome) });
-      return;
-    }
-    const destinoLocal = destinoDe(pergunta);
-    if (destinoLocal) {
-      navegar(destinoLocal);
-      return;
-    }
+    if (tratarLocal(pergunta)) return;
     setCarregando(true);
-    try {
-      const r = await fetch(`${API}/ajuda`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mensagens: semSegredo(novas), contexto: contextoAtual() }),
-      });
-      const { texto: resposta, erro } = await r.json();
-      if (!resposta) { setMsgs([...novas, { role: 'assistant', content: erro ?? 'Sem resposta.' }]); return; }
-      mostrarResposta(novas, resposta);
-    } catch {
-      setMsgs([...novas, { role: 'assistant', content: 'Não consegui responder agora.' }]);
-    } finally {
-      setCarregando(false);
-    }
+    const parar = iniciarEspera();
+    try { await pedirIA(novas); } finally { parar(); setCarregando(false); }
   }
 
-  // Envia o áudio com XMLHttpRequest. O fetch do Expo não aceita arquivo no FormData
-  // ("Unsupported FormDataPart implementation"), mas o XMLHttpRequest aceita.
-  function enviarAudio(uri, historico, contexto) {
-    return new Promise((resolve, reject) => {
-      const f = new FormData();
-      f.append('audio', { uri, name: 'voz.m4a', type: 'audio/m4a' });
-      f.append('historico', JSON.stringify(historico));
-      f.append('contexto', contexto);
-      const xhr = new XMLHttpRequest();
-      xhr.timeout = 90000; // o servidor gratuito pode demorar a acordar
-      xhr.onload = () => {
-        try { resolve(JSON.parse(xhr.responseText)); } catch (e) { reject(new Error('resposta inválida do servidor')); }
-      };
-      xhr.onerror = () => reject(new Error('sem conexão com o servidor'));
-      xhr.ontimeout = () => reject(new Error('o servidor demorou demais'));
-      xhr.open('POST', `${API}/voz`);
-      xhr.send(f);
-    });
-  }
-
-  // 1º toque: começa a gravar. 2º toque: para, envia e toca a resposta.
+  // 1º toque: começa a gravar. 2º toque: para e envia o áudio só para ser transcrito; o app decide se resolve sozinho ou pergunta à IA.
   async function falar() {
     if (carregando) return;
     if (!gravando) {
       try {
-        Speech.stop(); // a voz do app não pode ser gravada junto
+        pararFala(); // a voz do app não pode ser gravada junto
         pausarEscuta('gravando'); // o microfone é só da gravação
         const { granted } = await requestRecordingPermissionsAsync();
         if (!granted) {
           retomarEscuta('gravando');
-          setMsgs([...msgs, { role: 'assistant', content: 'Sem permissão do microfone. Ative nas permissões do app Tracker, nas configurações do celular.' }]);
+          falhar('Sem permissão do microfone. Ative nas permissões do app Tracker, nas configurações do celular.');
           return;
         }
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -723,66 +711,40 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
         inicio.current = Date.now();
         setGravando(true);
       } catch (e) {
+        console.warn('Gravação:', e && e.message);
         retomarEscuta('gravando');
-        setMsgs([...msgs, { role: 'assistant', content: `Erro ao gravar: ${e?.message ?? e}` }]);
+        falhar('Erro ao gravar. Tente de novo.');
       }
       return;
     }
     setGravando(false);
     if (Date.now() - inicio.current < 1000) {
-      await gravador.stop();
+      try { await gravador.stop(); } catch (e) { /* já parado */ }
       retomarEscuta('gravando');
-      setMsgs([...msgs, { role: 'assistant', content: 'Gravação muito curta. Fale por pelo menos 2 segundos.' }]);
+      falhar('Gravação muito curta. Fale por pelo menos 2 segundos.');
       return;
     }
     setCarregando(true);
+    const parar = iniciarEspera();
     try {
       await gravador.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
       if (!gravador.uri) throw new Error('sem arquivo');
-      const d = await enviarAudio(gravador.uri, semSegredo(msgs), contextoAtual());
-      if (!d.texto) {
-        setMsgs([...msgs, { role: 'assistant', content: d.erro ?? 'Sem resposta.' }]);
-        return;
-      }
+      const d = await postarAudio(gravador.uri);
       esperaRespRef.current = false;
-      const conf = respostaConfirmacao(d.pergunta);
-      if (conf) {
-        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
-        resolverRemocao(conf === 'sim');
-        return;
-      }
-      if (adicaoRef.current) {
-        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
-        if (tratarAdicao(d.pergunta)) return;
-      }
-      if (obterRascunho() && obterRascunho().aguardando && !remocaoRef.current) {
-        ajustarModoRascunho(d.pergunta);
-        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
-        if (tratarConta(d.pergunta)) return;
-      }
-      if (pedeGoogle(d.pergunta)) {
-        if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); }
-        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
-        iniciarGoogle();
-        return;
-      }
-      if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); }
-      if (pedeRepeticao(d.pergunta)) {
-        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
-        falarTexto(ultimaResposta(msgs));
-        return;
-      }
-      const destinoLocal = destinoDe(d.pergunta);
-      if (destinoLocal) {
-        setMsgs([...msgs, { role: 'user', content: d.pergunta }]);
-        navegar(destinoLocal);
-        return;
-      }
-      mostrarResposta([...msgs, ...(d.pergunta ? [{ role: 'user', content: d.pergunta }] : [])], d.texto);
+      if (d.erro) { console.warn('Servidor:', d.erro); falhar('Não consegui entender o áudio. Tente de novo.'); return; }
+      if (!d.pergunta) { if (d.texto) anunciar(d.texto); else falhar('Não consegui ouvir. Tente de novo.'); return; }
+      const user = { role: 'user', content: d.pergunta };
+      setMsgs((m) => [...m, user]);
+      if (tratarLocal(d.pergunta)) return; // resolvido no app: nem o modelo de IA é chamado
+      const base = [...msgsRef.current, user];
+      if (d.texto) { mostrarResposta(base, d.texto); return; } // servidor antigo (já respondeu) ou aviso dele, como áudio sem fala
+      await pedirIA(base);
     } catch (e) {
-      setMsgs([...msgs, { role: 'assistant', content: `Erro ao enviar o áudio: ${e?.message ?? e}` }]);
+      console.warn('Áudio:', e && e.message);
+      falhar('Não consegui enviar o áudio. Confira a internet e tente de novo.');
     } finally {
+      parar();
       retomarEscuta('gravando');
       setCarregando(false);
     }

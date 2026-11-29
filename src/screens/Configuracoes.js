@@ -7,7 +7,7 @@ import { usePreferencias, definirPreferencia, obterPreferencias } from '../prefe
 import { useEstadoEscuta, pausarEscuta, retomarEscuta } from '../escuta';
 import { useConta, criarConta, entrarConta, sairConta, recuperarSenha, traduzirErro, verificarCredenciais, limparVisitante, excluirConta, credencialGoogle, vincularGoogle, entrarComCredencial } from '../conta';
 import { conciliarAposEntrar, espelharNaNuvem } from '../armazenamento';
-import * as Speech from 'expo-speech';
+import { falar } from '../fala';
 import { bipeConcluido, bipeErro } from '../confirmacao';
 import { consumirEntrega, guardarParaReabrir, aoEntregar, limparRascunho } from '../rascunhoConta';
 
@@ -93,7 +93,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
       const acabar = () => { if (fim) return; fim = true; retomarEscuta('fala'); resolve(); };
       pausarEscuta('fala');
       setTimeout(acabar, Math.min(20000, 3000 + texto.length * 90));
-      try { Speech.stop(); Speech.speak(texto, { language: 'pt-BR', rate: 0.95, onDone: acabar, onStopped: acabar, onError: acabar }); } catch (e) { acabar(); }
+      falar(texto, acabar); // fala.js tem a voz única do app e a garantia de tempo
     });
   }
 
@@ -232,9 +232,8 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
             try {
               await excluirConta(senha);
               fechar();
-              try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
               bipeConcluido();
-              Alert.alert('Conta excluída', 'A conta e os dados dela na nuvem foram apagados. Suas tags continuam neste celular.');
+              Alert.alert('Conta excluída', 'A conta e os dados dela na nuvem foram apagados. Suas tags continuam neste celular, mas não serão copiadas na nuvem até você criar ou entrar em uma conta.');
             } catch (x) {
               falhou(x);
             }
@@ -248,7 +247,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
   function sair() {
     Alert.alert(
       'Sair da conta?',
-      'Seus dados continuam neste celular e salvos na conta. Para recuperá-los depois, entre de novo.',
+      'Seus dados continuam neste celular e salvos na conta. Sem conta, as tags ficam só neste celular. Para recuperá-los depois, entre de novo.',
       [
         { text: 'CANCELAR', style: 'cancel' },
         {
@@ -256,8 +255,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
           style: 'destructive',
           onPress: async () => {
             try { await sairConta(); } catch (x) { Alert.alert('Não foi possível sair', 'Tente de novo.'); return; }
-            bipeConcluido(); // saiu da conta
-            try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
+            bipeConcluido(); // saiu da conta (nada é enviado à nuvem: as tags ficam só neste celular até você entrar de novo)
           },
         },
       ]
@@ -271,6 +269,9 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
           <Linha rotulo="VIBRAÇÃO DO RASTREADOR" valor={p.vibracao} onChange={(v) => mudarPref('vibracao', v)} />
           <Linha rotulo="SOM DO RASTREADOR" valor={p.som} onChange={(v) => mudarPref('som', v)} />
           <Linha rotulo="ESCUTA POR VOZ CONSTANTE (TRACKER)" valor={p.escutaVoz} onChange={(v) => mudarPref('escutaVoz', v)} ultima />
+        </Cartao>
+        <Cartao style={s.aviso}>
+          <Text style={s.texto}>Privacidade da voz: com a escuta ligada, o microfone fica aberto enquanto o app está aberto. Se o seu celular não reconhecer a fala no próprio aparelho, o áudio é enviado ao Google. O que você pede ao assistente vai ao servidor do Tracker.</Text>
         </Cartao>
         {p.escutaVoz ? (
           <Cartao style={s.aviso}>

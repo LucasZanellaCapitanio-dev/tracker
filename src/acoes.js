@@ -21,12 +21,26 @@ export function iconeDe(texto) {
   return achado ? achado.id : null;
 }
 
+const palavrasDe = (t) => norm(t).split(' ').filter(Boolean).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
+
+// Todas as palavras de `pequeno` aparecem, INTEIRAS, em `grande` (ignora plural simples).
+// "mala" casa com "mala grande", mas "ma" não casa com "mala".
+export function contemPalavras(grande, pequeno) {
+  const g = palavrasDe(grande);
+  const p = palavrasDe(pequeno);
+  return p.length > 0 && p.every((w) => g.includes(w));
+}
+
+// Compara ids de aparelho sem diferenciar maiúsculas (o Android devolve o MAC em maiúsculas, mas por segurança).
+export const mesmoId = (a, b) => !!a && !!b && String(a).toUpperCase() === String(b).toUpperCase();
+
 // Procura a tag pelo nome (ignora acento e maiúscula). Com uma tag só e nome vazio, é ela.
 export function achar(tags, nome) {
   const n = norm(nome);
   if (!n) return tags.length === 1 ? { tag: tags[0] } : { nenhuma: true };
   let r = tags.filter((t) => norm(t.nome) === n);
-  if (!r.length) r = tags.filter((t) => norm(t.nome) && (norm(t.nome).includes(n) || n.includes(norm(t.nome))));
+  // Sem nome igual: casa por palavras inteiras (nunca por pedaço de palavra). Nome curto demais só serve de busca se for igual.
+  if (!r.length) r = tags.filter((t) => contemPalavras(t.nome, nome) || (norm(t.nome).length >= 3 && contemPalavras(nome, t.nome)));
   if (r.length === 1) return { tag: r[0] };
   if (r.length > 1) return { varias: r };
   return { nenhuma: true };

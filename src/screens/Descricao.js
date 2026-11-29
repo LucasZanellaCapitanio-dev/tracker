@@ -78,7 +78,7 @@ const SECOES = [
     icone: 'microphone-message',
     titulo: 'ESCUTA POR VOZ CONSTANTE (HEY TRACKER)',
     paragrafos: [
-      'Com ela ligada, o app fica ouvindo e só reage à palavra "Tracker". Ligue em Configurações, em ESCUTA POR VOZ CONSTANTE. Na primeira vez, o app pede a permissão do microfone.',
+      'Com ela ligada, o app fica ouvindo e só reage à palavra "Tracker". Ligue em Configurações, em ESCUTA POR VOZ CONSTANTE. Na primeira vez, o app pede a permissão do microfone. Privacidade: o microfone fica aberto enquanto o app está aberto; se o celular não reconhecer a fala no próprio aparelho, o áudio é enviado ao Google; e o que você pede ao assistente vai ao servidor do Tracker.',
       'Como falar: diga "Tracker" e a pergunta na mesma frase, ou só "Tracker", espere o aviso e faça a pergunta. "Hey Tracker" também funciona. O app entende várias formas parecidas de falar Tracker.',
       'Como terminar: diga "Tracker" de novo no fim, por exemplo "Tracker, o que significa sinal fraco, Tracker". Ou fique 3 segundos em silêncio. Evite dizer "Tracker" no meio da pergunta, porque ele envia na hora. Cada pergunta dura no máximo 30 segundos.',
       'Avisos: ao ouvir "Tracker", o celular vibra curto, toca um bipe agudo e mostra um ícone de volume vermelho no canto superior direito (pequeno e cinza quando só espera). Ao enviar, vibra duas vezes. Se você não falar nada, cancela com uma vibração longa. Se uma tag estiver tocando, o beep dela fica em silêncio durante a conversa e volta depois.',

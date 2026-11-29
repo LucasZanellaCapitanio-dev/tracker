@@ -4,7 +4,7 @@ Protótipo de um aplicativo mobile para **localizar objetos pessoais** (mala, ch
 
 O app foi pensado com **foco em acessibilidade** para pessoas com deficiência visual: botões grandes, textos em tamanho elevado, cores de alto contraste e um **assistente por voz** acessível direto da tela inicial.
 
->  **Atenção:** as tags exibidas são dados de exemplo. No Expo Go o Bluetooth real não está disponível, então o app roda em **modo demonstração**. O assistente de IA, porém, é real e usa um servidor próprio (veja [Servidor do assistente](#-servidor-do-assistente)).
+>  **Atenção:** o Bluetooth real só funciona em um build próprio (EAS), não no Expo Go. O assistente de IA usa um servidor próprio (veja [Servidor do assistente](#-servidor-do-assistente)).
 
 
 ##### Glossário!!!!
@@ -94,7 +94,7 @@ O app foi pensado com **foco em acessibilidade** para pessoas com deficiência v
     │   ├── NovaTag.js
     │   ├── EditarTag.js
     │   └── ConfirmarRemocao.js
-    ├── bluetooth.js        # Varredura BLE (modo demonstração no Expo Go)
+    ├── bluetooth.js        # Bluetooth: busca BLE, toque, vibração e beeps
     └── theme.js            # Cores, raios de borda e fontes
 ```
 
@@ -148,7 +148,7 @@ Voz → servidor (Groq) → texto da resposta → celular fala em voz alta
 >  **Dicas**
 >
 > - Se o celular não encontrar o computador, use `npx expo start --tunnel`.
-> - O módulo `react-native-ble-plx` exige um *development build* e não funciona no Expo Go. Por isso o app usa o **modo demonstração** do Bluetooth.
+> - O módulo `react-native-ble-plx` exige um *development build* e não funciona no Expo Go.
 
 ---
 
@@ -189,7 +189,7 @@ A navegação é controlada por **estado** no `App.js`, sem biblioteca de rotas.
 - As tags (`MALA VIAGEM`, `CHAVES`, `MOCHILA`) são **dados de exemplo** fixos no código.
 - Distância, bateria e status de conexão ainda são textos ilustrativos.
 - Ações de tocar, remover e salvar ainda não têm efeito real.
-- O Bluetooth real só funciona em build próprio; no Expo Go usa-se o modo demonstração.
+- O Bluetooth real só funciona em build próprio; no Expo Go o app avisa que o Bluetooth está indisponível.
 - O servidor do assistente é gratuito e pode demorar na primeira pergunta.
 
 ---
@@ -281,9 +281,9 @@ Se você negar uma permissão sem querer, ative-a de novo nas configurações do
 
 | Item | Situação |
 |------|----------|
-| Android com Expo Go | Funciona em modo demonstração |
+| Android com Expo Go | Sem Bluetooth (o app avisa) |
 | Android com build próprio | Bluetooth real (em teste) |
-| iOS com Expo Go | Funciona em modo demonstração |
+| iOS com Expo Go | Sem Bluetooth (o app avisa) |
 | iOS com build próprio | Exige conta de desenvolvedor da Apple |
 | Emuladores | Interface e assistente funcionam; o Bluetooth real normalmente não |
 | Leitores de tela (TalkBack e VoiceOver) | Suportados por meio dos rótulos de acessibilidade |
@@ -418,7 +418,7 @@ Sim. Mude o nome e o ícone da tag para o novo objeto (ou remova e cadastre de n
 Confira se o Bluetooth do celular está ligado e se o aplicativo tem permissão de Bluetooth (no Android, também a de localização).
 Aproxime a tag do celular.
 Verifique se a bateria da tag não acabou.
-Lembre que no Expo Go o Bluetooth real não funciona: o aplicativo roda em modo demonstração, com tags de exemplo.
+Lembre que no Expo Go o Bluetooth real não funciona. Use um build próprio.
 
 ## A tag perdeu a conexão. O que eu faço?
 
@@ -568,11 +568,11 @@ Se não funcionar, leia a resposta em texto na tela ou use o botão REPETIR.
 Confira se o Bluetooth do celular está ligado e se o aplicativo tem permissão.
 Aproxime-se da tag e veja se ela está conectada (ícone de olho).
 Verifique a bateria da tag.
-Lembre que o som do botão TOCAR ainda está em desenvolvimento, e que o Bluetooth real só funciona em build próprio, não no Expo Go.
+Lembre que o Bluetooth real só funciona em build próprio, não no Expo Go.
 
 ## O aplicativo travou. O que eu faço?
 
-Feche o aplicativo e abra de novo. Se estiver testando com o Expo Go, reinicie com npx expo start -c. As tags cadastradas ainda não são salvas, então depois de reiniciar o app volta às tags de exemplo.
+Feche o aplicativo e abra de novo. Se o problema continuar, reinicie o Metro com npx expo start -c. As tags ficam salvas no celular e na nuvem.
 
 ---
 ---

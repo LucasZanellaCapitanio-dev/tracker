@@ -43,7 +43,7 @@ const ESPERA_SINAL_MS = 500;    // sem sinal, tenta de novo a cada meio segundo 
 let gerenciador = null;
 function obterGerenciador() {
   if (!gerenciador) {
-    // require sob demanda: sem o módulo nativo (Expo Go/Snack) o app não quebra, só avisa.
+    // require sob demanda: sem o módulo nativo (build sem Bluetooth) o app não quebra, só avisa.
     const { BleManager } = require('react-native-ble-plx');
     gerenciador = new BleManager();
   }
@@ -156,7 +156,7 @@ export function useDispositivosBluetooth() {
       try {
         ble.current = obterGerenciador();
       } catch (e) {
-        // Sem módulo nativo (Expo Go/Snack): avisa na tela em vez de quebrar.
+        // Sem módulo nativo: avisa na tela em vez de quebrar.
         if (ativo) setEstado('indisponivel');
         return;
       }
@@ -237,10 +237,14 @@ export function nivelBeepPorSinal(rssi) {
 
 // Um player por frequência, criado só quando é usado e liberado quando o toque para.
 const players = new Map();
+let modoAudioPronto = false; // o modo de áudio é ajustado uma vez por toque (não a cada beep)
 
 async function tocarBeep(nivel) {
   try {
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    if (!modoAudioPronto) {
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+      modoAudioPronto = true;
+    }
     let p = players.get(nivel);
     if (!p) {
       p = createAudioPlayer(SONS_BEEP[nivel]);
@@ -255,6 +259,7 @@ async function tocarBeep(nivel) {
 function liberarBeeps() {
   players.forEach((p) => { try { p.remove(); } catch (e) { /* já liberado */ } });
   players.clear();
+  modoAudioPronto = false; // a próxima vez ajusta de novo (a fala ou a gravação podem ter mudado o modo)
 }
 // ===============================
 
@@ -412,7 +417,7 @@ export function useToque() {
     try {
       ble = obterGerenciador();
     } catch (e) {
-      Alert.alert('Tocar', 'Bluetooth indisponível aqui. Use um build de desenvolvimento (não o Expo Go).');
+      Alert.alert('Tocar', 'Bluetooth indisponível nesta versão do app. Instale o app gerado pelo build (o Expo Go não tem Bluetooth).');
       return;
     }
     if (!(await pedirPermissoes())) {

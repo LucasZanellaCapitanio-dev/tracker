@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 const padrao = {
   vibracao: true,   // VIBRAÇÃO ao tocar a tag
   som: true,        // SOM do rastreador
-  escutaVoz: false, // ESCUTA POR VOZ ("Hey Tracker"): desligada até a pessoa ativar
+  escutaVoz: false, // ESCUTA POR VOZ ("Tracker"): desligada até a pessoa ativar
 };
 
 let valores = { ...padrao };

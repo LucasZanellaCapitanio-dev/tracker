@@ -5,7 +5,7 @@ import { useEstadoEscuta } from '../escuta';
 import { cores } from '../theme';
 
 // Sinal visual da escuta por voz, no canto superior direito (por cima do cabeçalho):
-//  - esperando "Hey Tracker": volume baixo, pequeno e discreto;
+//  - esperando "Tracker": volume baixo, pequeno e discreto;
 //  - ouvindo a pergunta: volume alto, maior, em vermelho.
 // Não aparece com a escuta desligada ou pausada. O leitor de tela ignora este ícone
 // (quem não enxerga já recebe o bipe e a vibração).

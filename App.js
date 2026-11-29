@@ -19,6 +19,7 @@ import { falar } from './src/fala';
 import { RESUMO_APP } from './src/ajudaFuncoes';
 import IndicadorEscuta from './src/components/IndicadorEscuta';
 import { useToque } from './src/bluetooth';
+import { acordarServidor } from './src/servidor';
 import { bipeConcluido, bipeErro, prepararConfirmacao } from './src/confirmacao';
 
 const TITULOS = {
@@ -50,7 +51,7 @@ function Principal() {
   const [tags, setTags] = useState([]); // vem do que está salvo no celular (e da nuvem)
   const [carregado, setCarregado] = useState(false);
   const [boasVindas, setBoasVindas] = useState(false); // pergunta da primeira abertura (escuta por voz constante)
-  const [pedidoVoz, setPedidoVoz] = useState(null); // pergunta ouvida pelo "Hey Tracker", entregue ao Assistente
+  const [pedidos, setPedidos] = useState([]); // FILA de perguntas ouvidas pelo "Tracker", entregues ao Assistente (um pedido novo não apaga o anterior)
   const [editando, setEditando] = useState({ nome: '', icone: 'briefcase-outline' });
   const [sugestao, setSugestao] = useState(SEM_SUGESTAO); // nome/ícone pedidos ao Assistente para a próxima tag
   const toque = useToque(); // fica aqui para o Assistente também poder tocar e medir a distância
@@ -59,7 +60,7 @@ function Principal() {
 
   // O bipe só toca depois que o celular terminou de salvar (assim a pessoa sabe que deu certo).
   const salvou = (promessa) => { Promise.resolve(promessa).then(bipeConcluido, bipeErro); };
-  useEffect(() => { prepararConfirmacao(); }, []);
+  useEffect(() => { prepararConfirmacao(); acordarServidor(); }, []); // o servidor gratuito dorme: acorda ao abrir o app
 
   // Resposta do Assistente com a tela dele fechada: faixa curta embaixo (toque abre o chat).
   const [aviso, setAviso] = useState(null);
@@ -99,12 +100,12 @@ function Principal() {
     return () => { ativo = false; };
   }, []);
 
-  // Escuta por voz ("Hey Tracker"): em qualquer tela, abre o Assistente com a pergunta ouvida.
+  // Escuta por voz ("Tracker"): em qualquer tela, entrega a pergunta ouvida ao Assistente.
   // Só liga depois de carregar as preferências (a opção fica nas Configurações).
   useEffect(() => {
     if (!carregado) return undefined;
     return iniciarEscuta((texto) => {
-      setPedidoVoz({ id: Date.now(), texto }); // o Assistente trabalha em segundo plano: não troca de tela
+      setPedidos((f) => [...f, { id: `${Date.now()}-${f.length}`, texto }].slice(-5)); // o Assistente trabalha em segundo plano: não troca de tela
     });
   }, [carregado]);
 
@@ -208,7 +209,8 @@ function Principal() {
         visivel={tela === 'assistente'}
         onMensagem={mostrarAviso}
         onNavegar={setTela}
-        pedido={pedidoVoz}
+        pedidos={pedidos}
+        onConsumirPedido={(id) => setPedidos((f) => f.filter((p) => p.id !== id))}
         tags={tags}
         toque={toque}
         onAdicionar={(nome, icone, ap) => {

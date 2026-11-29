@@ -17,7 +17,7 @@ import {
   inMemoryPersistence,
 } from 'firebase/auth';
 import { auth, obterUid } from './firebase';
-import { apagarDadosNuvem } from './armazenamento';
+import { apagarDadosNuvem, definirSemNuvem } from './armazenamento';
 
 // LOGIN OPCIONAL (e-mail e senha). Sem conta, o app usa um usuário anônimo do Firebase (como antes).
 //  - CRIAR conta: o usuário anônimo atual é "promovido" a conta (mesmo id), então os dados que já estão
@@ -78,6 +78,7 @@ export async function criarConta(email, senha) {
   if (!u) throw new Error('sem usuário');
   if (!u.isAnonymous) return u.uid; // já tem conta
   const r = await linkWithCredential(u, EmailAuthProvider.credential(limpoEmail(email), senha));
+  await definirSemNuvem(false);
   atualizar();
   try { await sendEmailVerification(r.user); } catch (e) { /* o e-mail de confirmação é só um extra */ }
   return r.user.uid;
@@ -108,12 +109,14 @@ export async function limparVisitante() {
 export async function entrarConta(email, senha) {
   await auth.authStateReady();
   const r = await signInWithEmailAndPassword(auth, limpoEmail(email), senha);
+  await definirSemNuvem(false);
   atualizar();
   return r.user.uid;
 }
 
 export async function sairConta() {
   await signOut(auth);
+  await definirSemNuvem(true); // sem conta, as tags ficam só no celular (não cria usuário anônimo novo)
   try { const g = moduloGoogle(); if (g) await g.GoogleSignin.signOut(); } catch (e) { /* sem sessão Google */ }
   atualizar();
 }
@@ -161,6 +164,7 @@ export async function vincularGoogle(cred) {
   if (!u.isAnonymous) return 'criada';
   try {
     await linkWithCredential(u, cred);
+    await definirSemNuvem(false);
     atualizar();
     return 'criada';
   } catch (e) {
@@ -172,6 +176,7 @@ export async function vincularGoogle(cred) {
 export async function entrarComCredencial(cred) {
   await auth.authStateReady();
   const r = await signInWithCredential(auth, cred);
+  await definirSemNuvem(false);
   atualizar();
   return r.user.uid;
 }
@@ -184,5 +189,6 @@ export async function excluirConta(senha) {
   else await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, senha));
   await apagarDadosNuvem(u.uid);
   await deleteUser(u);
+  await definirSemNuvem(true); // a nuvem fica vazia: nada é enviado de novo até criar ou entrar em uma conta
   atualizar();
 }

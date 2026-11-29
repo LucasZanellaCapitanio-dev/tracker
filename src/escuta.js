@@ -5,8 +5,8 @@ import { obterPreferencias, definirPreferencia, observarPreferencias } from './p
 import { acharAcordar, acharFechar, junta, limparPrompt } from './comandoVoz';
 import { pausarSom, retomarSom } from './bluetooth';
 
-// ESCUTA POR VOZ ("Hey Tracker"): o microfone fica ouvindo e só reage à palavra de ativação.
-//  - "Hey Tracker, onde está minha mala?"  ou  "Hey Tracker" + pausa + pergunta;
+// ESCUTA POR VOZ ("Tracker"): o microfone fica ouvindo e só reage à palavra de ativação.
+//  - "Tracker, onde está minha mala?"  ou  "Tracker" + pausa + pergunta;
 //  - a pergunta termina quando a pessoa diz "Ajude, Tracker" ou fica 3 segundos em silêncio;
 //  - o texto vai para o Assistente (App.js abre a tela e o Assistente.js envia).
 // Só escuta com o app aberto e a tela ligada. É pausada enquanto o Assistente grava ou fala.
@@ -92,7 +92,7 @@ let sessao = false;      // reconhecimento nativo rodando
 let ignorar = false;     // depois de abort(), ignora resultados atrasados
 let falhas = 0;
 let usarLocal = false;   // reconhecimento no aparelho (sem internet)
-let modo = 'espera';     // espera = aguardando "Hey Tracker" | prompt = ouvindo a pergunta
+let modo = 'espera';     // espera = aguardando "Tracker" | prompt = ouvindo a pergunta
 let finais = '';
 let parcial = '';
 let restoAnterior = null;
@@ -187,7 +187,7 @@ function entrarPrompt() {
   promptAtual = '';
   pausarSom('escuta'); // o beep do rastreamento fica mudo enquanto a pessoa fala com a IA
   publicar('ouvindo'); // primeiro o ícone, depois vibração e bipe: tudo no mesmo instante
-  Vibration.vibrate(150); // avisa que ouviu "Hey Tracker" e já está ouvindo a pergunta
+  Vibration.vibrate(150); // avisa que ouviu "Tracker" e já está ouvindo a pergunta
   tocarBipeEscuta();
   armarSilencio();
   clearTimeout(timerMaximo);
@@ -199,7 +199,7 @@ function despachar(bruto) {
   zerarTexto();
   publicar(deveEscutar() ? 'espera' : publico.fase);
   reiniciarSessao(); // zera o texto acumulado do reconhecedor
-  if (prompt.length < 3) { Vibration.vibrate(400); return; } // só disse "Hey Tracker" e não falou nada
+  if (prompt.length < 3) { Vibration.vibrate(400); return; } // só disse "Tracker" e não falou nada
   Vibration.vibrate([0, 120, 100, 120]);
   if (aoPedido) aoPedido(prompt);
 }
@@ -231,7 +231,7 @@ function avaliar(final) {
     }
   }
   if (modo === 'espera') {
-    if (!acharAcordar(total)) { if (final) finais = ''; return; } // nada de "Hey Tracker": descarta
+    if (!acharAcordar(total)) { if (final) finais = ''; return; } // nada de "Tracker": descarta
     entrarPrompt();
   }
   const a = acharAcordar(total);
