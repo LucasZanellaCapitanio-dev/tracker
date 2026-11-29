@@ -45,9 +45,7 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.VIBRATE",
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ],
       "package": "com.lucaszcifsc.tracker",
       "allowBackup": false,
@@ -63,11 +61,6 @@
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "O app usa o reconhecimento de voz para entender o que você diz depois de falar Tracker.",
         "NSMicrophoneUsageDescription": "O app usa o microfone para ouvir você dizer Tracker e fazer pedidos ao assistente."
-      }
-    },
-    "extra": {
-      "eas": {
-        "projectId": "54038ac7-2577-4649-b88a-9102fc5e4f6d"
       }
     }
   }

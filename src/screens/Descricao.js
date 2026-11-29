@@ -76,7 +76,7 @@ const SECOES = [
   },
   {
     icone: 'microphone-message',
-    titulo: 'ESCUTA POR VOZ CONSTANTE (HEY TRACKER)',
+    titulo: 'ESCUTA POR VOZ CONSTANTE (TRACKER)',
     paragrafos: [
       'Com ela ligada, o app fica ouvindo e só reage à palavra "Tracker". Ligue em Configurações, em ESCUTA POR VOZ CONSTANTE. Na primeira vez, o app pede a permissão do microfone. Privacidade: o microfone fica aberto enquanto o app está aberto; se o celular não reconhecer a fala no próprio aparelho, o áudio é enviado ao Google; e o que você pede ao assistente vai ao servidor do Tracker.',
       'Como falar: diga "Tracker" e a pergunta na mesma frase, ou só "Tracker", espere o aviso e faça a pergunta. "Hey Tracker" também funciona. O app entende várias formas parecidas de falar Tracker.',
@@ -107,7 +107,7 @@ const SECOES = [
       'Para proteger os dados, abra Configurações, vá até CONTA (OPCIONAL) e toque em CRIAR CONTA. Use um e-mail e uma senha de sua escolha. Os dados que já estão no app passam a ficar nessa conta.',
       'Depois de reinstalar o app, ou em outro celular, abra Configurações e toque em JÁ TENHO CONTA. As tags da conta voltam para o celular. Se o celular tiver tags de visitante, o app pergunta se você quer passá-las para a conta. Os dados de visitante são apagados de qualquer forma; se você não passar, o celular fica só com as tags da conta.',
       'Esqueceu a senha? Em JÁ TENHO CONTA, digite o e-mail e toque em ESQUECI A SENHA para receber um link por e-mail.',
-      'SAIR DA CONTA mantém as tags no celular e na conta. EXCLUIR CONTA apaga a conta e a cópia dela na nuvem, pedindo a senha; as tags continuam no celular.',
+      'SAIR DA CONTA mantém as tags no celular e na conta, mas, sem conta, elas ficam só neste celular (nada é copiado na nuvem) até você entrar de novo ou criar uma conta. EXCLUIR CONTA apaga a conta e a cópia dela na nuvem, pedindo a senha; as tags continuam no celular, também sem cópia na nuvem.',
       'ENTRAR COM O GOOGLE cria a conta ou entra com um e-mail do Gmail, sem digitar senha. Se você já tinha tags de visitante, elas passam para a conta. O app abre a lista de contas do Android: use o TalkBack para escolher. Por voz, diga "entrar com o Google".',
       'Quando algo dá certo (tag criada, editada ou removida, conta criada, entrada, saída), o celular toca um bipe de dois tons subindo e vibra duas vezes. Quando dá erro, toca um tom grave e longo com vibração longa.',
       'Precisa de internet para criar a conta, entrar, excluir e sincronizar.',
