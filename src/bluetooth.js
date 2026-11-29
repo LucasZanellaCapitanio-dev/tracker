@@ -209,8 +209,12 @@ export function intervaloPorSinal(rssi) {
 // ===== SOM DO BOTÃO TOCAR =====
 // 8 arquivos, cada um com 3 beeps numa frequência diferente (500 Hz até 2500 Hz).
 // Quanto mais perto da tag (sinal mais forte), mais agudo (maior a frequência) é o beep.
+// Mais 2 sons nos extremos: EXTREMAMENTE LONGE (2 tons graves e longos) e EXTREMAMENTE PERTO (6 apitos agudos e rápidos).
 // Para mudar as notas, gere outros arquivos com os mesmos nomes na pasta assets/beeps.
+const RSSI_BEEP_EXTREMO_LONGE = RSSI_SINAL_FRACO; // mais fraco que isso (dBm) = som de "extremamente longe"
+const RSSI_BEEP_EXTREMO_PERTO = -50;              // este valor (dBm) ou mais forte = som de "extremamente perto" (tag praticamente colada)
 const SONS_BEEP = [
+  require('../assets/beeps/beep-extremo-longe.wav'), // extremamente longe (sinal quase no limite)
   require('../assets/beeps/beep-1.wav'), // 500 Hz  (longe)
   require('../assets/beeps/beep-2.wav'), // 629 Hz
   require('../assets/beeps/beep-3.wav'), // 792 Hz
@@ -218,13 +222,17 @@ const SONS_BEEP = [
   require('../assets/beeps/beep-5.wav'), // 1254 Hz
   require('../assets/beeps/beep-6.wav'), // 1578 Hz
   require('../assets/beeps/beep-7.wav'), // 1986 Hz
-  require('../assets/beeps/beep-8.wav'), // 2500 Hz (colado na tag)
+  require('../assets/beeps/beep-8.wav'), // 2500 Hz (perto)
+  require('../assets/beeps/beep-extremo-perto.wav'), // extremamente perto (colado na tag)
 ];
 
-// Sinal (RSSI) -> número do arquivo de 0 (longe, grave) a 7 (perto, agudo).
+// Sinal (RSSI) -> posição na lista de sons: 0 = extremamente longe, 1 a 8 = os beeps de frequência crescente
+// (espalhados entre as duas faixas extremas) e o último = extremamente perto.
 export function nivelBeepPorSinal(rssi) {
-  const t = Math.min(1, Math.max(0, (rssi - RSSI_FRACO) / (RSSI_FORTE - RSSI_FRACO)));
-  return Math.round(t * (SONS_BEEP.length - 1));
+  if (rssi < RSSI_BEEP_EXTREMO_LONGE) return 0;
+  if (rssi >= RSSI_BEEP_EXTREMO_PERTO) return SONS_BEEP.length - 1;
+  const t = Math.min(1, Math.max(0, (rssi - RSSI_BEEP_EXTREMO_LONGE) / (RSSI_BEEP_EXTREMO_PERTO - RSSI_BEEP_EXTREMO_LONGE)));
+  return 1 + Math.round(t * (SONS_BEEP.length - 3));
 }
 
 // Um player por frequência, criado só quando é usado e liberado quando o toque para.

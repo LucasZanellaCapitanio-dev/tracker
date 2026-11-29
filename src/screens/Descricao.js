@@ -33,6 +33,7 @@ const SECOES = [
     titulo: 'DISTÂNCIA E STATUS',
     paragrafos: [
       'Enquanto toca, o cartão mostra: Muito perto, Perto, Longe ou Muito longe.',
+      'Os beeps mudam com a distância: quanto mais perto, mais agudos. Quando a tag está praticamente colada no celular, o som vira uma sequência rápida de apitos agudos. Quando o sinal está quase no limite, o som vira dois tons graves e longos.',
       'O status mostra o que acontece: Procurando sinal, Conectado, Sinal fraco, Conexão ruim, Sinal perdido, Sem sinal da tag ou Pronta para tocar. Problemas aparecem em vermelho.',
       'O botão do olho abre os detalhes, com o sinal em dBm (por exemplo, -62 dBm). Quanto mais perto de zero, mais perto está a tag.',
       'A distância é uma estimativa: paredes, o seu corpo e metais enfraquecem o sinal. Confirme com o ritmo da vibração.',

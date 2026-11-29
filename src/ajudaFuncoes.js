@@ -5,7 +5,8 @@ export const RESUMO_APP =
   'Tudo certo, a escuta por voz está ligada. Vou explicar rapidinho como o Tracker funciona. ' +
   'O Tracker ajuda você a achar objetos, como mala e chaves, usando tags Bluetooth. ' +
   'Ele tem seis funcionalidades: adicionar tag, editar tag, excluir tag, rastrear tag, o assistente de inteligência artificial, e a conta de login. ' +
-  'A qualquer momento, diga Tracker e peça, por exemplo: como adicionar uma tag, como editar, como excluir, como rastrear, como usar o assistente, ou como funciona o login. ' +
+  'O assistente é a inteligência artificial que ajuda você com tudo isso. Para chamar e mandar uma mensagem para ela, é só falar Tracker e depois o seu pedido. Quando terminar, fique três segundos em silêncio, ou diga Tracker de novo. ' +
+  'A qualquer momento, peça, por exemplo: como adicionar uma tag, como editar, como excluir, como rastrear, como usar o assistente, ou como funciona o login. ' +
   'Eu explico de forma resumida, ou com todos os passos se você pedir detalhadamente. ' +
   'Quer que eu explique alguma agora?';
 
@@ -27,8 +28,8 @@ export const FUNCOES = {
     detalhe: 'Diga: Tracker, toca a mala. O celular passa a vibrar e apitar: quanto mais perto da tag, mais rápida é a vibração e mais agudo é o apito. Eu também digo se está muito perto, perto, longe ou muito longe. Para saber a distância, pergunte: qual a distância da mala? Para parar, diga: Tracker, para. O toque também termina sozinho depois de 2 minutos. Se o app avisar que está sem sinal, aproxime a tag do celular e confira se ela está ligada. Sem usar a voz, toque em TOCAR, no cartão da tag.',
   },
   ia: {
-    resumo: 'Assistente de inteligência artificial: sou eu. Você fala ou digita um pedido, e eu respondo em voz alta e faço ações no app, como tocar, renomear ou remover tags.',
-    detalhe: 'O assistente é a inteligência artificial do app. Para falar comigo, diga Tracker e o pedido. Ou abra a tela do assistente, pelo botão do robô no Início, e digite ou use o microfone. Eu respondo em voz alta. Posso explicar o app, listar suas tags, tocar, medir a distância, adicionar, renomear e remover tags, e ajudar com o login. Preciso de internet, e a primeira resposta pode demorar cerca de um minuto. Diga repete para ouvir a última resposta de novo. A escuta por voz constante pode ser ligada ou desligada em Configurações.',
+    resumo: 'Assistente de inteligência artificial: sou eu. Para me chamar e mandar uma mensagem, é só falar Tracker e depois o pedido. Você também pode digitar, e eu respondo em voz alta e faço ações no app, como tocar, renomear ou remover tags.',
+    detalhe: 'O assistente é a inteligência artificial do app. Para falar comigo, é só dizer Tracker e depois o pedido. Para enviar, fique três segundos em silêncio ou diga Tracker de novo. Ou abra a tela do assistente, pelo botão do robô no Início, e digite ou use o microfone. Eu respondo em voz alta. Posso explicar o app, listar suas tags, tocar, medir a distância, adicionar, renomear e remover tags, e ajudar com o login. Preciso de internet, e a primeira resposta pode demorar cerca de um minuto. Diga repete para ouvir a última resposta de novo. A escuta por voz constante pode ser ligada ou desligada em Configurações.',
   },
   login: {
     resumo: 'Login: é opcional e guarda suas tags numa conta, para recuperar se você trocar de celular. Diga: entrar com o Google, ou: criar conta.',
