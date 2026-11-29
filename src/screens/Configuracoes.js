@@ -7,7 +7,9 @@ import { usePreferencias, definirPreferencia, obterPreferencias } from '../prefe
 import { useEstadoEscuta, pausarEscuta, retomarEscuta } from '../escuta';
 import { useConta, criarConta, entrarConta, sairConta, recuperarSenha, traduzirErro, verificarCredenciais, limparVisitante, excluirConta, credencialGoogle, vincularGoogle, entrarComCredencial } from '../conta';
 import { conciliarAposEntrar, espelharNaNuvem } from '../armazenamento';
-import { consumirEntrega } from '../rascunhoConta';
+import * as Speech from 'expo-speech';
+import { bipeConcluido, bipeErro } from '../confirmacao';
+import { consumirEntrega, guardarParaReabrir, aoEntregar, limparRascunho } from '../rascunhoConta';
 
 function Linha({ rotulo, ultima, valor, onChange }) {
   return (
@@ -73,26 +75,58 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
     return () => { abrir.remove(); fechar.remove(); };
   }, []);
 
-  // Enquanto o formulário está aberto, a escuta por voz pausa: dizer "Tracker" tiraria a pessoa daqui.
-  useEffect(() => {
-    if (modo === 'inicio') return undefined;
-    pausarEscuta('conta');
-    return () => retomarEscuta('conta');
-  }, [modo]);
+  // A escuta por voz continua com o formulário aberto (o ícone não some e dá para falar com a IA).
+  // Se "Tracker" levar ao Assistente, o que já foi preenchido é guardado na memória e volta ao reabrir.
+  const formRef = useRef({});
+  formRef.current = { modo, email, senha, conta };
+  useEffect(() => () => {
+    const f = formRef.current;
+    if ((f.modo === 'criar' || f.modo === 'entrar') && !f.conta && (f.email || f.senha)) {
+      guardarParaReabrir({ modo: f.modo, email: f.email, senha: f.senha, aguardando: true });
+    }
+  }, []);
+
+  // Fala um aviso (com a escuta pausada) e devolve uma promessa que termina quando acabar.
+  function falarAviso(texto) {
+    return new Promise((resolve) => {
+      let fim = false;
+      const acabar = () => { if (fim) return; fim = true; retomarEscuta('fala'); resolve(); };
+      pausarEscuta('fala');
+      setTimeout(acabar, Math.min(20000, 3000 + texto.length * 90));
+      try { Speech.stop(); Speech.speak(texto, { language: 'pt-BR', rate: 0.95, onDone: acabar, onStopped: acabar, onError: acabar }); } catch (e) { acabar(); }
+    });
+  }
 
   // O Assistente pode ditar o e-mail e a senha: abre o formulário já preenchido (a pessoa só toca no botão final).
-  useEffect(() => {
+  const aplicarEntrega = () => {
     const e = consumirEntrega();
     if (!e || conta) return;
+    if (e.modo === 'google') {
+      falarAviso('Vai aparecer a lista de contas do Google. Use o TalkBack para escolher o seu e-mail e confirmar.').then(() => entrarGoogle());
+      return;
+    }
     abrir(e.modo === 'entrar' ? 'entrar' : 'criar');
     setEmail(e.email);
     setSenha(e.senha);
     setSenha2(e.senha);
     setTimeout(() => rolagem.current?.scrollToEnd({ animated: true }), 300);
+    falarAviso(e.modo === 'entrar'
+      ? 'Pronto. E-mail e senha preenchidos. Use o TalkBack para tocar no botão ENTRAR.'
+      : 'Pronto. E-mail, senha e confirmação da senha preenchidos. Use o TalkBack para tocar no botão CRIAR CONTA.');
+  };
+  const aplicarRef = useRef(null); aplicarRef.current = aplicarEntrega;
+  // Na abertura da tela e também quando o Assistente (que fica em segundo plano) entrega algo com a tela já aberta.
+  useEffect(() => {
+    aplicarRef.current();
+    return aoEntregar(() => aplicarRef.current());
   }, []);
 
+  // Erro na tela + bipe grave (menos quando a pessoa só fechou a lista de contas do Google).
+  const falhou = (x) => { setErro(traduzirErro(x)); if (!(x && x.code === 'google/cancelado')) bipeErro(); };
+  const mudarPref = (chave, valor) => { definirPreferencia(chave, valor); bipeConcluido(); };
+
   const abrir = (m) => { setModo(m); setErro(''); setInfo(''); setSenha(''); setSenha2(''); setMostrar(false); };
-  const fechar = () => { abrir('inicio'); setEmail(''); Keyboard.dismiss(); };
+  const fechar = () => { abrir('inicio'); setEmail(''); limparRascunho(); Keyboard.dismiss(); };
 
   async function confirmar() {
     setErro(''); setInfo('');
@@ -107,6 +141,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
         await criarConta(e, senha);
         try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
         fechar();
+        bipeConcluido();
         Alert.alert('Conta criada', 'Seus dados agora estão protegidos na conta ' + e + '. Enviamos um e-mail para confirmar o endereço. Se reinstalar o app, toque em JÁ TENHO CONTA para recuperá-los.');
       } else {
         await verificarCredenciais(e, senha); // 1) confere a senha sem mexer em nada
@@ -122,13 +157,14 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
           if (!passar) { try { await sairConta(); } catch (y) { /* segue */ } throw x; } // não deixa dado de visitante subir sem a pessoa querer
         }
         fechar();
+        bipeConcluido();
         Alert.alert(
           'Conta conectada',
           sincronizou ? 'Você entrou em ' + e + '. Seus dados estão sincronizados.' : 'Você entrou em ' + e + ', mas não deu para sincronizar os dados agora. Abra o app de novo com internet.'
         );
       }
     } catch (x) {
-      setErro(traduzirErro(x));
+      falhou(x);
     }
     setOcupado(false);
   }
@@ -142,6 +178,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
       const r = await vincularGoogle(cred);
       if (r === 'criada') {
         try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
+        bipeConcluido();
         Alert.alert('Conta conectada', 'Seus dados agora estão protegidos na sua conta do Google.');
       } else {
         const passar = tags.length > 0 ? await perguntarPassar(tags.length) : false;
@@ -155,10 +192,11 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
           sincronizou = false;
           if (!passar) { try { await sairConta(); } catch (y) { /* segue */ } throw x; }
         }
+        bipeConcluido();
         Alert.alert('Conta conectada', sincronizou ? 'Você entrou com o Google. Seus dados estão sincronizados.' : 'Você entrou com o Google, mas não deu para sincronizar os dados agora. Abra o app de novo com internet.');
       }
     } catch (x) {
-      setErro(traduzirErro(x));
+      falhou(x);
     }
     setOcupado(false);
   }
@@ -171,8 +209,9 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
     try {
       await recuperarSenha(e);
       setInfo('Enviamos um e-mail para ' + e + ' com o link para criar uma nova senha.');
+      bipeConcluido();
     } catch (x) {
-      setErro(traduzirErro(x));
+      falhou(x);
     }
     setOcupado(false);
   }
@@ -194,9 +233,10 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
               await excluirConta(senha);
               fechar();
               try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
+              bipeConcluido();
               Alert.alert('Conta excluída', 'A conta e os dados dela na nuvem foram apagados. Suas tags continuam neste celular.');
             } catch (x) {
-              setErro(traduzirErro(x));
+              falhou(x);
             }
             setOcupado(false);
           },
@@ -216,6 +256,7 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
           style: 'destructive',
           onPress: async () => {
             try { await sairConta(); } catch (x) { Alert.alert('Não foi possível sair', 'Tente de novo.'); return; }
+            bipeConcluido(); // saiu da conta
             try { await espelharNaNuvem(tags, obterPreferencias()); } catch (x) { /* reenvia na próxima abertura */ }
           },
         },
@@ -227,9 +268,9 @@ export default function Configuracoes({ tags = [], onRestaurar = () => {} }) {
     <View ref={raiz} collapsable={false} style={[s.tela, { paddingBottom: alturaTeclado }]}>
       <ScrollView ref={rolagem} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
         <Cartao style={s.grupo}>
-          <Linha rotulo="VIBRAÇÃO DO RASTREADOR" valor={p.vibracao} onChange={(v) => definirPreferencia('vibracao', v)} />
-          <Linha rotulo="SOM DO RASTREADOR" valor={p.som} onChange={(v) => definirPreferencia('som', v)} />
-          <Linha rotulo="ESCUTA POR VOZ CONSTANTE (TRACKER)" valor={p.escutaVoz} onChange={(v) => definirPreferencia('escutaVoz', v)} ultima />
+          <Linha rotulo="VIBRAÇÃO DO RASTREADOR" valor={p.vibracao} onChange={(v) => mudarPref('vibracao', v)} />
+          <Linha rotulo="SOM DO RASTREADOR" valor={p.som} onChange={(v) => mudarPref('som', v)} />
+          <Linha rotulo="ESCUTA POR VOZ CONSTANTE (TRACKER)" valor={p.escutaVoz} onChange={(v) => mudarPref('escutaVoz', v)} ultima />
         </Cartao>
         {p.escutaVoz ? (
           <Cartao style={s.aviso}>

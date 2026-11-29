@@ -101,6 +101,8 @@ let timerSilencio = null;
 let timerMaximo = null;
 let timerInicio = null;
 let timerAborto = null;
+let respostaDireta = false; // janela em que a próxima fala é uma resposta ("sim"/"não"), sem precisar dizer "Tracker"
+let timerJanela = null;
 const motivos = new Set(); // quem pediu pausa ("gravando", "fala")
 
 const preferenciaLigada = () => !!obterPreferencias().escutaVoz;
@@ -202,8 +204,32 @@ function despachar(bruto) {
   if (aoPedido) aoPedido(prompt);
 }
 
+function despacharResposta() {
+  const texto = promptAtual.trim();
+  respostaDireta = false;
+  clearTimeout(timerJanela); timerJanela = null;
+  zerarTexto();
+  publicar(deveEscutar() ? 'espera' : publico.fase);
+  reiniciarSessao();
+  if (texto.length < 2) return;
+  Vibration.vibrate([0, 120, 100, 120]);
+  if (aoPedido) aoPedido(texto);
+}
+
 function avaliar(final) {
   const total = junta(finais, parcial);
+  if (respostaDireta) {
+    if (acharAcordar(total)) { respostaDireta = false; clearTimeout(timerJanela); timerJanela = null; } // disse "Tracker": segue o fluxo normal
+    else {
+      const t = total.trim();
+      if (!t) return;
+      if (modo === 'espera') { modo = 'prompt'; pausarSom('escuta'); }
+      promptAtual = t;
+      clearTimeout(timerSilencio);
+      timerSilencio = setTimeout(despacharResposta, final ? 400 : 1800);
+      return;
+    }
+  }
   if (modo === 'espera') {
     if (!acharAcordar(total)) { if (final) finais = ''; return; } // nada de "Hey Tracker": descarta
     entrarPrompt();
@@ -289,7 +315,7 @@ function reavaliar(espera = ESPERA_INICIO_MS) {
   if (!permissao) { garantirPermissao().then((ok) => { if (ok) reavaliar(); }); return; }
   if (!appAtivo) { pararSessao(); publicar('pausada', 'Pausada: o app está em segundo plano.'); return; }
   if (motivos.size > 0) { pararSessao(); publicar('pausada', 'Pausada enquanto o assistente grava ou fala.'); return; }
-  publicar(modo === 'prompt' ? 'ouvindo' : 'espera');
+  publicar(modo === 'prompt' || respostaDireta ? 'ouvindo' : 'espera');
   if (!sessao && !timerInicio) agendarInicio(espera);
 }
 
@@ -320,6 +346,24 @@ export function iniciarEscuta(aoPerguntar) {
     liberarBipe();
     aoPedido = null;
   };
+}
+
+// Depois de uma pergunta do assistente (sim/não, "Está certo?"): abre a escuta para a resposta, sem "Tracker".
+// Só funciona com a escuta por voz ligada. Fecha sozinha se ninguém falar.
+export function abrirJanelaResposta(ms = 15000) {
+  if (!deveEscutar()) return;
+  respostaDireta = true;
+  clearTimeout(timerJanela);
+  timerJanela = setTimeout(() => {
+    timerJanela = null;
+    if (!respostaDireta) return;
+    respostaDireta = false;
+    if (modo === 'prompt') { zerarTexto(); reiniciarSessao(); }
+    publicar(deveEscutar() ? 'espera' : publico.fase);
+  }, ms);
+  publicar('ouvindo');
+  Vibration.vibrate(150);
+  tocarBipeEscuta();
 }
 
 // O Assistente chama estas duas quando vai usar o microfone ou o alto-falante.

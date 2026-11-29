@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Platform, StatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Cabecalho, BarraNav } from './src/components/Navegacao';
 import Inicio from './src/screens/TelaInicio';
@@ -15,6 +15,7 @@ import { hidratarPreferencias, aoMudarPreferencias } from './src/preferencias';
 import { iniciarEscuta } from './src/escuta';
 import IndicadorEscuta from './src/components/IndicadorEscuta';
 import { useToque } from './src/bluetooth';
+import { bipeConcluido, bipeErro, prepararConfirmacao } from './src/confirmacao';
 
 const TITULOS = {
   config: 'CONFIGURAÇÕES',
@@ -50,6 +51,16 @@ function Principal() {
   const tagsRef = useRef([]);       // sempre a lista mais recente (evita salvar uma lista velha)
   const alteracoes = useRef(0);     // conta as mudanças feitas pela pessoa (para a sincronização não sobrescrevê-las)
 
+  // O bipe só toca depois que o celular terminou de salvar (assim a pessoa sabe que deu certo).
+  const salvou = (promessa) => { Promise.resolve(promessa).then(bipeConcluido, bipeErro); };
+  useEffect(() => { prepararConfirmacao(); }, []);
+
+  // Resposta do Assistente com a tela dele fechada: faixa curta embaixo (toque abre o chat).
+  const [aviso, setAviso] = useState(null);
+  const timerAviso = useRef(null);
+  const mostrarAviso = (texto) => { setAviso(texto); clearTimeout(timerAviso.current); timerAviso.current = setTimeout(() => setAviso(null), 9000); };
+  useEffect(() => { if (tela === 'assistente') setAviso(null); }, [tela]);
+
   const aplicarLista = (lista) => { tagsRef.current = lista; setTags(lista); };
   const mudarLista = (lista) => { alteracoes.current += 1; aplicarLista(lista); };
 
@@ -79,8 +90,7 @@ function Principal() {
   useEffect(() => {
     if (!carregado) return undefined;
     return iniciarEscuta((texto) => {
-      setPedidoVoz({ id: Date.now(), texto });
-      setTela('assistente');
+      setPedidoVoz({ id: Date.now(), texto }); // o Assistente trabalha em segundo plano: não troca de tela
     });
   }, [carregado]);
 
@@ -92,20 +102,27 @@ function Principal() {
   const adicionarTag = (tag) => {
     const lista = [...tagsRef.current, tag];
     mudarLista(lista);
-    guardarTag(tag, lista);
+    salvou(guardarTag(tag, lista));
+    return tag;
+  };
+
+  // Criada direto pelo Assistente, com o aparelho que ele já escolheu (sem passar pela tela de nome e ícone).
+  const criarTagDireto = (nome, icone, ap) => {
+    const agora = Date.now();
+    return adicionarTag({ id: String(agora), criadoEm: agora, nome: nome || ap.nome, icone: icone || 'briefcase-outline', deviceId: ap.id });
   };
 
   const editarTag = (id, dados) => {
     const lista = tagsRef.current.map((t) => (t.id === id ? { ...t, ...dados } : t));
     mudarLista(lista);
-    guardarTag(lista.find((t) => t.id === id), lista);
+    salvou(guardarTag(lista.find((t) => t.id === id), lista));
   };
 
   const removerTag = (tag) => {
     if (toque.tocandoId === tag.id) toque.parar();
     const lista = tagsRef.current.filter((t) => t.id !== tag.id);
     mudarLista(lista);
-    apagarTag(tag.id, lista);
+    salvou(apagarTag(tag.id, lista));
   };
 
   const esquerda = VOLTAR[tela]
@@ -129,21 +146,7 @@ function Principal() {
     />
   );
   else if (tela === 'como') conteudo = <Descricao />;
-  else if (tela === 'assistente') conteudo = (
-    <Assistente
-      onNavegar={setTela}
-      pedido={pedidoVoz}
-      tags={tags}
-      toque={toque}
-      onAdicionar={(nome, icone, ap) => {
-        setSugestao({ nome: nome || '', icone: icone || null });
-        if (ap) { setAparelho({ id: ap.id, nome: ap.nome }); setTela('novaTag'); } // aparelho já escolhido por voz: vai direto para nome e ícone
-        else setTela('adicionar');
-      }}
-      onEditarTag={editarTag}
-      onRemoverTag={removerTag}
-    />
-  );
+  else if (tela === 'assistente') conteudo = null; // o Assistente fica sempre montado (abaixo), só escondido
   else if (tela === 'adicionar') conteudo = <AdicionarTag onEscolher={(d) => { setAparelho(d); setTela('novaTag'); }} />;
   else if (tela === 'novaTag') conteudo = (
     <NovaTag
@@ -169,11 +172,39 @@ function Principal() {
   else if (tela === 'editar') conteudo = <EditarTag tag={editando} onSalvar={(dados) => { editarTag(editando.id, { nome: dados.nome, icone: dados.icone }); setTela('inicio'); }} />;
   else conteudo = <Inicio tags={tags} toque={toque} onAdicionar={() => { setSugestao(SEM_SUGESTAO); setTela('adicionar'); }} onEditar={(tag) => { setEditando(tag); setTela('editar'); }} onRemover={removerTag} onAssistente={() => setTela('assistente')} />;
 
+  // O Assistente fica montado o tempo todo: o chat se mantém até fechar o app e ele atende os pedidos de voz sem abrir a tela.
+  const assistente = carregado ? (
+    <View style={tela === 'assistente' ? { flex: 1 } : undefined}>
+      <Assistente
+        visivel={tela === 'assistente'}
+        onMensagem={mostrarAviso}
+        onNavegar={setTela}
+        pedido={pedidoVoz}
+        tags={tags}
+        toque={toque}
+        onAdicionar={(nome, icone, ap) => {
+          setSugestao({ nome: nome || '', icone: icone || null });
+          if (ap) { setAparelho({ id: ap.id, nome: ap.nome }); setTela('novaTag'); } // aparelho já escolhido por voz: vai direto para nome e ícone
+          else setTela('adicionar');
+        }}
+        onCriarTag={criarTagDireto}
+        onEditarTag={editarTag}
+        onRemoverTag={removerTag}
+      />
+    </View>
+  ) : null;
+
   return (
     <View style={s.root}>
       <Cabecalho titulo={TITULOS[tela]} fundo={cores.branco} esquerda={esquerda} />
       <View style={{ flex: 1 }}>
         {conteudo}
+        {assistente}
+        {aviso && tela !== 'assistente' ? (
+          <TouchableOpacity style={s.aviso} onPress={() => setTela('assistente')} accessible={false} importantForAccessibility="no-hide-descendants">
+            <Text style={s.avisoTexto} numberOfLines={4}>{aviso}</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       <BarraNav ativa={ativa} onChange={setTela} fundo={cores.branco} />
       <IndicadorEscuta />
@@ -182,5 +213,7 @@ function Principal() {
 }
 
 const s = StyleSheet.create({
+  aviso: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: cores.escuro, paddingHorizontal: 16, paddingVertical: 12 },
+  avisoTexto: { color: cores.branco, fontSize: 18, fontWeight: '700' },
   root: { flex: 1, backgroundColor: cores.branco, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 50 },
 });
