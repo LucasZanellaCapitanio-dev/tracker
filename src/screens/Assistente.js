@@ -10,6 +10,7 @@ import { obterConta } from '../conta';
 import { obterRascunho, definirRascunho, limparRascunho, entregarRascunho, entregarGoogle } from '../rascunhoConta';
 import { cores, raio, fonte } from '../theme';
 import { pausarEscuta, retomarEscuta, abrirJanelaResposta } from '../escuta';
+import { ajudaDe } from '../ajudaFuncoes';
 
 // Gravação em voz mono e mais leve (melhor para reconhecer fala)
 const GRAVACAO = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16000, numberOfChannels: 1, bitRate: 64000 };
@@ -647,6 +648,8 @@ export default function Assistente({ visivel = true, onMensagem, onNavegar, pedi
     if (tratarAdicao(pergunta)) return;
     ajustarModoRascunho(pergunta);
     if (tratarConta(pergunta)) return;
+    const explicacao = ajudaDe(normalizar(pergunta)); // "como adicionar uma tag", "explica o login detalhadamente"... (local, sem IA)
+    if (explicacao) { if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } anunciar(explicacao); return; }
     if (pedeGoogle(pergunta)) { if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } iniciarGoogle(); return; }
     if (remocaoRef.current) { remocaoRef.current = null; setRemocao(null); } // outro assunto: cancela a remoção
     if (pedeRepeticao(pergunta)) {

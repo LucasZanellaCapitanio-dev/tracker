@@ -11,8 +11,12 @@ import NovaTag from './src/screens/NovaTag';
 import EditarTag from './src/screens/EditarTag';
 import { cores } from './src/theme';
 import { carregarLocal, sincronizar, guardarTag, apagarTag, guardarPreferencias } from './src/armazenamento';
-import { hidratarPreferencias, aoMudarPreferencias } from './src/preferencias';
-import { iniciarEscuta } from './src/escuta';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { hidratarPreferencias, aoMudarPreferencias, definirPreferencia } from './src/preferencias';
+import { iniciarEscuta, pausarEscuta, retomarEscuta, abrirJanelaResposta } from './src/escuta';
+import BoasVindas from './src/screens/BoasVindas';
+import { falar } from './src/fala';
+import { RESUMO_APP } from './src/ajudaFuncoes';
 import IndicadorEscuta from './src/components/IndicadorEscuta';
 import { useToque } from './src/bluetooth';
 import { bipeConcluido, bipeErro, prepararConfirmacao } from './src/confirmacao';
@@ -26,6 +30,7 @@ const TITULOS = {
   novaTag: 'ADICIONAR TAG',
   editar: 'EDITAR TAG',
 };
+const CHAVE_BOAS_VINDAS = '@tracker/boasVindasVistas';
 const SEM_SUGESTAO = { nome: '', icone: null };
 const NA_BARRA = ['config', 'inicio', 'como'];
 // Telas fora da barra ganham uma seta para voltar.
@@ -44,6 +49,7 @@ function Principal() {
   const [aparelho, setAparelho] = useState({ id: null, nome: 'aparelho 1' });
   const [tags, setTags] = useState([]); // vem do que está salvo no celular (e da nuvem)
   const [carregado, setCarregado] = useState(false);
+  const [boasVindas, setBoasVindas] = useState(false); // pergunta da primeira abertura (escuta por voz constante)
   const [pedidoVoz, setPedidoVoz] = useState(null); // pergunta ouvida pelo "Hey Tracker", entregue ao Assistente
   const [editando, setEditando] = useState({ nome: '', icone: 'briefcase-outline' });
   const [sugestao, setSugestao] = useState(SEM_SUGESTAO); // nome/ícone pedidos ao Assistente para a próxima tag
@@ -75,6 +81,14 @@ function Principal() {
       // Cada mudança nas Configurações é salva (celular + nuvem).
       aoMudarPreferencias((p) => { alteracoes.current += 1; guardarPreferencias(p); });
       setCarregado(true);
+      // Primeira abertura do app (sem tags salvas e sem ter respondido a pergunta): oferece a escuta por voz.
+      try {
+        const visto = await AsyncStorage.getItem(CHAVE_BOAS_VINDAS);
+        if (!visto) {
+          if (local.tags.length) AsyncStorage.setItem(CHAVE_BOAS_VINDAS, '1'); // quem já usava o app não precisa da pergunta
+          else if (ativo) setBoasVindas(true);
+        }
+      } catch (e) { /* sem a pergunta, segue normal */ }
 
       const antes = alteracoes.current;
       const nuvem = await sincronizar(local.tags, local.prefs, () => alteracoes.current === antes);
@@ -98,6 +112,21 @@ function Principal() {
   useEffect(() => {
     if (tela !== 'inicio' && tela !== 'assistente') toque.parar();
   }, [tela]);
+
+  const responderBoasVindas = (aceitou) => {
+    setBoasVindas(false);
+    AsyncStorage.setItem(CHAVE_BOAS_VINDAS, '1').catch(() => {});
+    if (!aceitou) {
+      falar('Tudo bem. A escuta por voz continua desligada. Você pode ligar depois, em Configurações. Para saber como o app funciona, toque em Como usar, na barra de baixo.');
+      return;
+    }
+    definirPreferencia('escutaVoz', true); // o app pede a permissão do microfone
+    bipeConcluido();
+    setTimeout(() => { // o assistente fala o resumo do app e abre a escuta para a pessoa responder sem dizer "Tracker"
+      pausarEscuta('fala');
+      falar(RESUMO_APP, () => { retomarEscuta('fala'); abrirJanelaResposta(); });
+    }, 900);
+  };
 
   const adicionarTag = (tag) => {
     const lista = [...tagsRef.current, tag];
@@ -208,6 +237,7 @@ function Principal() {
       </View>
       <BarraNav ativa={ativa} onChange={setTela} fundo={cores.branco} />
       <IndicadorEscuta />
+      <BoasVindas visivel={boasVindas} onAceitar={() => responderBoasVindas(true)} onRecusar={() => responderBoasVindas(false)} />
     </View>
   );
 }

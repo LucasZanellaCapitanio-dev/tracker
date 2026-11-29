@@ -62,6 +62,7 @@ const SECOES = [
       'A resposta aparece na tela e é falada. O botão VOZ, no topo, liga e desliga a fala. O botão REPETIR, em cada resposta, fala de novo. Dizer "repete" também funciona.',
       'Ela explica o app, tira dúvidas e responde perguntas simples, como uma conta. Também abre telas: peça "abrir configurações", "como usar" ou "início".',
       'Ela conhece as suas tags. Pergunte "quais são as minhas tags?" e ela diz só os nomes. Peça "detalha as tags" para ouvir ícone, se está tocando, distância e data de criação.',
+      'Para pedir explicações, diga "como adicionar uma tag", "como editar", "como excluir", "como rastrear", "como usar o assistente" ou "como funciona o login". A resposta vem resumida. Diga "explica detalhadamente" para ouvir todos os passos. Diga "quais são as funcionalidades?" para ouvir o resumo do app.',
       'Para adicionar uma tag por voz, diga "adicionar uma tag" (ou "adicionar uma tag chamada chaves"). O app procura por 6 segundos, sem sair da tela, e lê os aparelhos achados com o número e a proximidade: "1, Tag A, perto. 2, Tag B, longe. Qual você quer adicionar?". Diga o número ou o nome. Se você não tiver dito o nome da tag, ele pergunta, e a tag é criada na hora, sem tocar em CRIAR TAG. Diga "cancelar" para desistir. Se uma tag estiver tocando, o toque para durante a busca. Para só ouvir o que há por perto, diga "quais tags posso conectar?".',
       'Para criar conta por voz, diga "criar conta com o e-mail ... e a senha ..." (ou "entrar na conta"). O app soletra o e-mail e a senha e pergunta se está certo. Diga "sim" para preencher os campos e confirmar a senha, ou "troque a terceira letra da senha por m", "apague a última letra", "repete a senha". Depois toque em CRIAR CONTA (ou ENTRAR). A senha aparece oculta na tela, mas o que você diz passa pelo servidor de IA: use por sua conta e risco.',
       'Ela faz ações: "toca a mala" e "para" (ligam e desligam o TOCAR), "qual a distância da mala?" (toca a tag, mede e diz se está perto ou longe), "renomeia a mala para bolsa", "muda o ícone da mala para celular" e "remove a tag mala" (ela sempre pede confirmação: diga "sim" ou "não", ou toque nos botões).',
@@ -92,6 +93,7 @@ const SECOES = [
     paragrafos: [
       'VIBRAÇÃO DO RASTREADOR e SOM DO RASTREADOR ligam e desligam a vibração e os beeps do TOCAR.',
       'ESCUTA POR VOZ CONSTANTE liga o "Tracker". Ela vem desligada.',
+      'Na primeira vez que o app é aberto, ele pergunta se você quer ativar a escuta por voz constante. Se aceitar, o app fala um resumo das funcionalidades. Você pode mudar a escolha aqui, a qualquer momento.',
       'Ao mudar uma opção, o celular toca um bipe de dois tons subindo e vibra duas vezes, para avisar que foi salvo.',
       'CONTA (OPCIONAL), no fim da tela, protege os seus dados. Veja a seção abaixo.',
     ],
