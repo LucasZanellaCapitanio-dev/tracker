@@ -1,6 +1,5 @@
 # Política de privacidade do Tracker (rascunho)
 
-> Rascunho para publicar na Play Store. Troque [E-MAIL DE CONTATO] e confira com um responsável antes de publicar.
 
 O Tracker ajuda a encontrar objetos (mala, chaves) com tags Bluetooth, com foco em pessoas com deficiência visual.
 
@@ -26,4 +25,4 @@ O Tracker ajuda a encontrar objetos (mala, chaves) com tags Bluetooth, com foco 
 - Visitantes (sem conta) podem pedir a exclusão da cópia na nuvem pelo contato abaixo, informando o aparelho.
 
 ## Contato
-[E-MAIL DE CONTATO]
+lucas.zc2007@aluno.ifsc.edu.br
